@@ -2211,6 +2211,7 @@ void kvz_cu_cost_inter_rd2(encoder_state_t * const state,
   double ssd = kvz_pixels_calc_ssd(&lcu->ref.y[index], &lcu->rec.y[index],
                                    LCU_WIDTH, LCU_WIDTH,
                                    width) * KVZ_LUMA_MULT;
+  ssd += kvz_psy_rd_cost(state, lcu, x_px, y_px, width);
   if (reconstruct_chroma) {
     int index = (y_px >> shift_h) * lcu_w_c + (x_px >> shift_w);
     double ssd_u = kvz_pixels_calc_ssd(&lcu->ref.u[index], &lcu->rec.u[index],

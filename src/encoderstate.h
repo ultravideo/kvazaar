@@ -222,6 +222,11 @@ typedef struct encoder_state_config_frame_t {
   *        quantization groups).
   */
   double *aq_offsets32;
+  /**
+  * \brief Variance adaptive QP offset for each 32x32 block with
+  *        --vaq-mode block and 32x32 quantization groups, NULL otherwise.
+  */
+  double *vaq_offsets32;
 
   int8_t max_qp_delta_depth;
 
@@ -398,6 +403,13 @@ typedef struct encoder_state_t {
 
   //Constraint structure  
   void * constraint;
+
+  /**
+   * \brief AC energies of the 8x8 and 4x4 source blocks of the current LCU
+   *        for the psycho-visual RD, -1 when not calculated yet. See
+   *        kvz_psy_rd_cost.
+   */
+  int32_t psy_ref_energy[64 + 256];
 
 
 } encoder_state_t;

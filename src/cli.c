@@ -197,6 +197,10 @@ static const struct option long_options[] = {
   { "adaptive-gop",             no_argument, NULL, 0 },
   { "no-adaptive-gop",          no_argument, NULL, 0 },
   { "cross-comp-pred",          no_argument, NULL, 0 },
+  { "tune",               required_argument, NULL, 0 },
+  { "psy-rd",             required_argument, NULL, 0 },
+  { "psy-rdoq",           required_argument, NULL, 0 },
+  { "vaq-mode",           required_argument, NULL, 0 },
   { "no-cross-comp-pred",       no_argument, NULL, 0 },
   {0, 0, 0, 0}
 };
@@ -522,6 +526,16 @@ void print_help(void)
     "                                   - ultrafast, superfast, veryfast, faster,\n"
     "                                     fast, medium, slow, slower, veryslow\n"
     "                                     placebo\n"
+    "      --tune <string>        : Adjust the settings for a type of content or\n"
+    "                               a quality metric. Applied on top of the\n"
+    "                               earlier options, so give it after --preset.\n"
+    "                                   - psnr: --vaq 0 --psy-rd 0 --psy-rdoq 0\n"
+    "                                   - ssim: --vaq 5 --vaq-mode block\n"
+    "                                     --psy-rd 0 --psy-rdoq 0\n"
+    "                                   - anim:\n"
+    "                                     --vaq 5 --vaq-mode block\n"
+    "                                     --psy-rd 0.4 --psy-rdoq 0.5\n"
+    "                                     --deblock 1:1\n"
     "\n"
     /* Word wrap to this width to stay under 80 characters (including ") *************/
     "Input:\n"
@@ -657,6 +671,11 @@ void print_help(void)
     "      --(no-)vaq <integer>   : Enable variance adaptive quantization with given\n"
     "                               strength, in range 1..20. Recommended: 5.\n"
     "                               [disabled]\n"
+    "      --vaq-mode <string>    : Variance measure of --vaq. [ctu]\n"
+    "                                   - ctu: Variance of the whole CTU.\n"
+    "                                   - block: Mean of the log-variances of\n"
+    "                                     the 16x16 blocks. Edges raise the QP\n"
+    "                                     of flat areas next to them less.\n"
     "      --crf <float>          : Constant rate factor, 0..51. Selects the\n"
     "                               frame QP from the frame complexity measured\n"
     "                               by the lookahead. Enables the lookahead.\n"
@@ -705,6 +724,15 @@ void print_help(void)
     "                                   - full: Full SAO\n"
     "      --(no-)rdoq            : Rate-distortion optimized quantization [enabled]\n"
     "      --(no-)rdoq-skip       : Skip RDOQ for 4x4 blocks. [disabled]\n"
+    "      --psy-rd <float>       : Psycho-visual rate-distortion strength,\n"
+    "                               0.0..10.0. Favours reconstructions that keep\n"
+    "                               the amount of texture of the source, which\n"
+    "                               lowers PSNR. Most effective with --rd 2 or\n"
+    "                               higher. 0.0 disables. [0.0]\n"
+    "      --psy-rdoq <float>     : Psycho-visual RDOQ strength, 0.0..50.0. Makes\n"
+    "                               the RDOQ keep more of the luma AC\n"
+    "                               coefficients. Requires --rdoq. 0.0\n"
+    "                               disables. [0.0]\n"
     "      --(no-)signhide        : Sign hiding [disabled]\n"
     "      --(no-)smp             : Symmetric motion partition [disabled]\n"
     "      --(no-)amp             : Asymmetric motion partition [disabled]\n"

@@ -254,6 +254,7 @@ static FORCE_INLINE double cu_zero_coeff_cost(const encoder_state_t *state, lcu_
     &lcu->ref.y[luma_index], &lcu->rec.y[luma_index],
     LCU_WIDTH, LCU_WIDTH, cu_width
     );
+  ssd += kvz_psy_rd_cost(state, lcu, x_local, y_local, cu_width);
   if ((x & min_c_w_mask) == 0 && (y & min_c_h_mask) == 0 && csp != KVZ_CSP_400) {
     ssd += KVZ_CHROMA_MULT * kvz_pixels_calc_ssd(
       &lcu->ref.u[chroma_index], &lcu->rec.u[chroma_index],
@@ -367,11 +368,13 @@ double kvz_cu_rd_cost_luma(const encoder_state_t *const state,
 
   // SSD between reconstruction and original
   int ssd = 0;
+  double psy = 0.0;
   if (!state->encoder_control->cfg.lossless) {
     int index = y_px * LCU_WIDTH + x_px;
     ssd = kvz_pixels_calc_ssd(&lcu->ref.y[index], &lcu->rec.y[index],
                                         LCU_WIDTH,          LCU_WIDTH,
                                         width);
+    psy = kvz_psy_rd_cost(state, lcu, x_px, y_px, width);
   }
 
 
@@ -384,7 +387,7 @@ double kvz_cu_rd_cost_luma(const encoder_state_t *const state,
   }
 
   double bits = tr_tree_bits + coeff_bits;
-  return (double)ssd * KVZ_LUMA_MULT + bits * state->lambda;
+  return (double)ssd * KVZ_LUMA_MULT + psy + bits * state->lambda;
 }
 
 
@@ -595,11 +598,13 @@ static FORCE_INLINE double cu_rd_cost_tr_split_accurate_csp(const encoder_state_
   }
   // SSD between reconstruction and original
   unsigned luma_ssd = 0;
+  double psy = 0.0;
   if (!state->encoder_control->cfg.lossless) {
     int index = y_px * LCU_WIDTH + x_px;
     luma_ssd = kvz_pixels_calc_ssd(&lcu->ref.y[index], &lcu->rec.y[index],
       LCU_WIDTH, LCU_WIDTH,
       width);
+    psy = kvz_psy_rd_cost(state, lcu, x_px, y_px, width);
   }
 
   if(!skip_residual_coding) {
@@ -653,7 +658,7 @@ static FORCE_INLINE double cu_rd_cost_tr_split_accurate_csp(const encoder_state_
   }
 
   double bits = tr_tree_bits + coeff_bits;
-  return luma_ssd * KVZ_LUMA_MULT + chroma_ssd * KVZ_CHROMA_MULT + bits * state->lambda;
+  return luma_ssd * KVZ_LUMA_MULT + psy + chroma_ssd * KVZ_CHROMA_MULT + bits * state->lambda;
 }
 
 static double cu_rd_cost_tr_split_accurate(const encoder_state_t* const state, const int x_px,
@@ -1502,6 +1507,9 @@ void kvz_search_lcu(encoder_state_t * const state, const int x, const int y,
 {
   memcpy(&state->search_cabac, &state->cabac, sizeof(cabac_data_t));
   state->search_cabac.only_count = 1;
+  if (state->encoder_control->cfg.psy_rd > 0.0) {
+    memset(state->psy_ref_energy, -1, sizeof(state->psy_ref_energy));
+  }
   assert(x % LCU_WIDTH == 0);
   assert(y % LCU_WIDTH == 0);
 

@@ -214,6 +214,9 @@ int kvz_config_init(kvz_config *cfg)
   cfg->mctf = 0;
   cfg->cutree_qg32 = -1;
   cfg->adaptive_gop = 0;
+  cfg->psy_rd = 0.0;
+  cfg->psy_rdoq = 0.0;
+  cfg->vaq_mode = KVZ_VAQ_CTU;
 
   return 1;
 }
@@ -1507,6 +1510,64 @@ int kvz_config_parse(kvz_config *cfg, const char *name, const char *value)
   else if OPT("cross-comp-pred") {
     cfg->enable_cross_component_prediction = atobool(value);
   }
+  else if OPT("psy-rd") {
+    cfg->psy_rd = atof(value);
+  }
+  else if OPT("psy-rdoq") {
+    cfg->psy_rdoq = atof(value);
+  }
+  else if OPT("vaq-mode") {
+    static const char * const vaq_mode_names[] = { "ctu", "block", NULL };
+    if (!parse_enum(value, vaq_mode_names, &cfg->vaq_mode)) {
+      fprintf(stderr, "Input error: unknown --vaq-mode \"%s\"\n", value);
+      return 0;
+    }
+  }
+  else if OPT("tune") {
+    // Settings of each tuning, applied through the option parser on top of
+    // the current configuration in the same way as the presets.
+    static const struct {
+      const char *name;
+      const char *values[12 * 2 + 1];
+    } tunings[] = {
+      // Disable every psycho-visual tool.
+      { "psnr", { "vaq", "0", "psy-rd", "0", "psy-rdoq", "0", NULL } },
+      // Variance adaptive quantization without the psycho-visual RD.
+      { "ssim", { "vaq", "5", "vaq-mode", "block",
+                  "psy-rd", "0", "psy-rdoq", "0", NULL } },
+      // Flat areas and gradients next to sharp lines. Mild
+      // psycho-visual RD keeps the texture and lines without adding noise
+      // to the flat areas, and slightly stronger deblocking smooths the
+      // block edges of the flat areas.
+      { "anim", { "vaq", "5", "vaq-mode", "block", "psy-rd", "0.4", "psy-rdoq", "0.5",
+                  "deblock", "1:1", NULL } },
+    };
+    const char *tune = value;
+    if (!strncmp(tune, "anim", 4)) tune = "anim";
+
+    int i;
+    for (i = 0; i < (int)(sizeof(tunings) / sizeof(tunings[0])); i++) {
+      if (!strcmp(tune, tunings[i].name)) break;
+    }
+    if (i == (int)(sizeof(tunings) / sizeof(tunings[0]))) {
+      fprintf(stderr, "Input error: unknown tune \"%s\"\n", value);
+      return 0;
+    }
+    if (cfg->enable_logging_output) {
+      fprintf(stderr, "Using tune %s: ", tunings[i].name);
+    }
+    for (int v = 0; tunings[i].values[v] != NULL; v += 2) {
+      if (cfg->enable_logging_output) {
+        fprintf(stderr, "--%s=%s ", tunings[i].values[v], tunings[i].values[v + 1]);
+      }
+      if (!kvz_config_parse(cfg, tunings[i].values[v], tunings[i].values[v + 1])) {
+        return 0;
+      }
+    }
+    if (cfg->enable_logging_output) {
+      fprintf(stderr, "\n");
+    }
+  }
   else {
     return 0;
   }
@@ -1670,6 +1731,16 @@ static int validate_pu_depth_layer(const char *name, int32_t min, int32_t max,
 int kvz_config_validate(const kvz_config *const cfg)
 {
   int error = 0;
+
+  if (cfg->psy_rd < 0.0 || cfg->psy_rd > 10.0) {
+    fprintf(stderr, "Input error: --psy-rd must be in range 0.0..10.0\n");
+    error = 1;
+  }
+
+  if (cfg->psy_rdoq < 0.0 || cfg->psy_rdoq > 50.0) {
+    fprintf(stderr, "Input error: --psy-rdoq must be in range 0.0..50.0\n");
+    error = 1;
+  }
 
   if (cfg->vaq < 0) {
     fprintf(stderr, "vaq strength must be positive\n");

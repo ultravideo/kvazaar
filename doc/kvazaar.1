@@ -1,4 +1,4 @@
-.TH KVAZAAR "1" "September 2025" "kvazaar v2.3.2" "User Commands"
+.TH KVAZAAR "1" "November 2026" "kvazaar v2.3.2" "User Commands"
 .SH NAME
 kvazaar \- open source HEVC encoder
 .SH SYNOPSIS
@@ -25,6 +25,18 @@ Set options to a preset [medium]
     \- ultrafast, superfast, veryfast, faster,
       fast, medium, slow, slower, veryslow
       placebo
+.TP
+\fB\-\-tune <string>       
+Adjust the settings for a type of content or
+a quality metric. Applied on top of the
+earlier options, so give it after \-\-preset.
+    \- psnr: \-\-vaq 0 \-\-psy\-rd 0 \-\-psy\-rdoq 0
+    \- ssim: \-\-vaq 5 \-\-vaq\-mode block
+      \-\-psy\-rd 0 \-\-psy\-rdoq 0
+    \- anim:
+      \-\-vaq 5 \-\-vaq\-mode block
+      \-\-psy\-rd 0.4 \-\-psy\-rdoq 0.5
+      \-\-deblock 1:1
 
 .SS "Input:"
 .TP
@@ -172,10 +184,13 @@ Target bitrate [0]
     \- lambda: rate control from:
       DOI: 10.1109/TIP.2014.2336550 
     \- oba: DOI: 10.1109/TCSVT.2016.2589878
+    \- abr: frame QP from the lookahead
+      complexity, adjusted to reach the
+      bitrate. Enables the lookahead.
 .TP
 \fB\-\-(no\-)intra\-bits     
 Use Hadamard cost based allocation for intra
-frames. Default on for gop 8 and off for lp\-gop
+frames. Default on for lp\-gop and off for RA GOPs
 .TP
 \fB\-\-(no\-)clip\-neighbour 
 On oba based rate control whether to clip 
@@ -237,6 +252,68 @@ High tier requires level 4 or higher.
 Enable variance adaptive quantization with given
 strength, in range 1..20. Recommended: 5.
 [disabled]
+.TP
+\fB\-\-vaq\-mode <string>   
+Variance measure of \-\-vaq. [ctu]
+    \- ctu: Variance of the whole CTU.
+    \- block: Mean of the log\-variances of
+      the 16x16 blocks. Edges raise the QP
+      of flat areas next to them less.
+.TP
+\fB\-\-crf <float>         
+Constant rate factor, 0..51. Selects the
+frame QP from the frame complexity measured
+by the lookahead. Enables the lookahead.
+[disabled]
+.TP
+\fB\-\-lookahead <integer> 
+Number of frames analysed ahead of encoding,
+0..250. Used for CRF, CU\-tree, scene cut
+detection and bitrate allocation. Adds
+latency. [0, 20 with \-\-crf]
+.TP
+\fB\-\-qcomp <float>       
+QP curve compression for CRF and lookahead
+bit allocation, 0.0..1.0. [0.6]
+.TP
+\fB\-\-(no\-)cutree         
+Temporal QP adaptation by propagating block
+importance through the lookahead.
+[enabled with lookahead]
+.TP
+\fB\-\-cutree\-strength <float>: CU\-tree QP offset strength.
+[3.75 * (1 \- qcomp)]
+.TP
+\fB\-\-(no\-)cutree\-qg32    
+CU\-tree QP for 32x32 blocks instead of
+64x64 (experimental). [disabled]
+.TP
+\fB\-\-(no\-)scenecut <integer>: Scene cut detection threshold, 1..100.
+Inserts an IDR picture at scene changes.
+[40 with lookahead]
+.TP
+\fB\-\-vbv\-maxrate <integer>: VBV maximum bitrate in bits per second for
+\-\-crf and \-\-rc\-algorithm abr. [disabled]
+.TP
+\fB\-\-vbv\-bufsize <integer>: VBV buffer size in bits. [disabled]
+.TP
+\fB\-\-vbv\-init <float>    
+Initial VBV buffer fullness. [0.9]
+.TP
+\fB\-\-(no\-)mctf           
+Motion compensated temporal filtering of
+the GOP key pictures before coding (random
+access GOP). Enables the lookahead.
+[disabled]
+.TP
+\fB\-\-(no\-)adaptive\-gop   
+The lookahead chooses the length of each
+random access mini\-GOP (1..2 * \-\-gop), places
+the periodic intra pictures at mini\-GOP
+anchors (\-\-period is the maximum distance)
+and does not treat flashes as scene cuts.
+Enables the lookahead, adds 2 * \-\-gop
+pictures of latency. [disabled]
 
 .SS "Compression tools:"
 .TP
@@ -257,6 +334,19 @@ Rate\-distortion optimized quantization [enabled]
 .TP
 \fB\-\-(no\-)rdoq\-skip      
 Skip RDOQ for 4x4 blocks. [disabled]
+.TP
+\fB\-\-psy\-rd <float>      
+Psycho\-visual rate\-distortion strength,
+0.0..10.0. Favours reconstructions that keep
+the amount of texture of the source, which
+lowers PSNR. Most effective with \-\-rd 2 or
+higher. 0.0 disables. [0.0]
+.TP
+\fB\-\-psy\-rdoq <float>    
+Psycho\-visual RDOQ strength, 0.0..50.0. Makes
+the RDOQ keep more of the luma AC
+coefficients. Requires \-\-rdoq. 0.0
+disables. [0.0]
 .TP
 \fB\-\-(no\-)signhide       
 Sign hiding [disabled]

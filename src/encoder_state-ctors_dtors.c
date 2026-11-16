@@ -89,6 +89,10 @@ static int encoder_state_config_frame_init(encoder_state_t * const state) {
   state->frame->lcu_stats = calloc(num_lcus, sizeof(lcu_stats_t));
   state->frame->aq_offsets = MALLOC(double, num_lcus);
   state->frame->aq_offsets32 = calloc(CEILDIV(encoder->in.width, 32) * CEILDIV(encoder->in.height, 32), sizeof(double));
+  state->frame->vaq_offsets32 = NULL;
+  if (encoder->cfg.vaq && encoder->cfg.vaq_mode == KVZ_VAQ_BLOCK && encoder->cfg.cutree_qg32 > 0) {
+    state->frame->vaq_offsets32 = calloc(CEILDIV(encoder->in.width, 32) * CEILDIV(encoder->in.height, 32), sizeof(double));
+  }
   if (encoder->cfg.cutree_qg32) {
     state->frame->max_qp_delta_depth = 1;
   }
@@ -127,6 +131,7 @@ static void encoder_state_config_frame_finalize(encoder_state_t * const state) {
   FREE_POINTER(state->frame->lcu_stats);
   FREE_POINTER(state->frame->aq_offsets);
   FREE_POINTER(state->frame->aq_offsets32);
+  FREE_POINTER(state->frame->vaq_offsets32);
   kvz_lookahead_free_result(state->frame->la);
   state->frame->la = NULL;
 }

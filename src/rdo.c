@@ -33,6 +33,7 @@
 #include "rdo.h"
 
 #include <errno.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
@@ -43,8 +44,10 @@
 #include "encoder.h"
 #include "imagelist.h"
 #include "inter.h"
+#include "kvz_math.h"
 #include "scalinglist.h"
 #include "strategyselector.h"
+#include "strategies/strategies-picture.h"
 #include "tables.h"
 #include "transform.h"
 
@@ -407,12 +410,94 @@ INLINE int32_t kvz_get_ic_rate(encoder_state_t * const state,
  * This method calculates the best quantized transform level for a given scan position.
  * From HM 12.0
  */
+/**
+ * \brief Scale of the psycho-visual cost terms for the current block.
+ *
+ * The terms are measured in the same units as a SATD and are converted to
+ * the units of the SSD with the square root of lambda. The strength is
+ * halved in intra pictures, where the extra texture is copied by all the
+ * following pictures, and faded out at very high QPs where there are not
+ * enough bits to code texture.
+ */
+double kvz_psy_scale(const encoder_state_t *state, double strength)
+{
+  if (strength <= 0.0) return 0.0;
+  if (state->frame->slicetype == KVZ_SLICE_I) strength *= 0.5;
+  if (state->qp > 39) strength *= MAX(0, 51 - state->qp) / 12.0;
+  return strength * state->lambda_sqrt;
+}
+
+/**
+ * \brief AC energy of a square block: the SATD of the block against zero
+ *        without the DC coefficients, in 8-bit units.
+ */
+unsigned kvz_psy_ac_energy(const kvz_pixel *block, int stride, int width)
+{
+  static const kvz_pixel zero[LCU_WIDTH] = { 0 };
+  const unsigned satd = kvz_satd_any_size(width, width, block, stride, zero, 0);
+
+  uint64_t sum = 0;
+  for (int y = 0; y < width; y++) {
+    for (int x = 0; x < width; x++) {
+      sum += block[y * stride + x];
+    }
+  }
+  sum >>= KVZ_BIT_DEPTH - 8;
+  // The DC coefficient of a 4x4 Hadamard is weighted by 1/2 and that of an
+  // 8x8 Hadamard by 1/4 in the SATD.
+  const unsigned dc = (unsigned)(width == 4 ? sum >> 1 : sum >> 2);
+  return satd > dc ? satd - dc : 0;
+}
+
+/**
+ * \brief Psycho-visual cost of a reconstructed luma block: the sum of the
+ *        differences of the AC energies of the source and of the
+ *        reconstruction in each 8x8 (4x4 for 4x4 blocks) sub-block.
+ *
+ * Comparing small sub-blocks keeps the energy where it is in the source:
+ * a flat area stays flat even if the block has texture elsewhere.
+ *
+ * \param x_px   x coordinate of the block in the LCU
+ * \param y_px   y coordinate of the block in the LCU
+ * \param width  width of the square block, 4..64
+ */
+double kvz_psy_rd_cost(const encoder_state_t *state, const lcu_t *lcu,
+                       int x_px, int y_px, int width)
+{
+  const double scale = kvz_psy_scale(state, state->encoder_control->cfg.psy_rd);
+  if (scale == 0.0) return 0.0;
+
+  // The energies of the source sub-blocks are the same for every candidate,
+  // so they are calculated once per LCU. psy_ref_energy is a cache that is
+  // written through the const state.
+  int32_t *cache = (int32_t *)state->psy_ref_energy;
+  const int sub = width == 4 ? 4 : 8;
+  const int log2_sub = sub == 4 ? 2 : 3;
+  const int cache_base = sub == 4 ? 64 : 0;
+  const int cache_stride = LCU_WIDTH >> log2_sub;
+
+  int sum = 0;
+  for (int y = y_px; y < y_px + width; y += sub) {
+    for (int x = x_px; x < x_px + width; x += sub) {
+      const int index = y * LCU_WIDTH + x;
+      int32_t *e_ref = &cache[cache_base + (y >> log2_sub) * cache_stride + (x >> log2_sub)];
+      if (*e_ref < 0) {
+        *e_ref = kvz_psy_ac_energy(&lcu->ref.y[index], LCU_WIDTH, sub);
+      }
+      const int e_rec = kvz_psy_ac_energy(&lcu->rec.y[index], LCU_WIDTH, sub);
+      sum += abs(*e_ref - e_rec);
+    }
+  }
+  return scale * sum;
+}
+
 INLINE uint32_t kvz_get_coded_level ( encoder_state_t * const state, double *coded_cost, double *coded_cost0, double *coded_cost_sig,
                            int32_t level_double, uint32_t max_abs_level,
                            uint16_t ctx_num_sig, uint16_t ctx_num_one, uint16_t ctx_num_abs,
                            uint16_t abs_go_rice,
                            uint32_t c1_idx, uint32_t c2_idx,
-                           int32_t q_bits,double temp, int8_t last, int8_t type)
+                           int32_t q_bits,double temp, int8_t last, int8_t type,
+                           double psy_scale)
 {
   cabac_data_t * const cabac = &state->cabac;
   double cur_cost_sig   = 0;
@@ -440,6 +525,12 @@ INLINE uint32_t kvz_get_coded_level ( encoder_state_t * const state, double *cod
                        kvz_get_ic_rate( state, abs_level, ctx_num_one, ctx_num_abs,
                                     abs_go_rice, c1_idx, c2_idx, type);
     cur_cost        += cur_cost_sig;
+    if (psy_scale > 0.0) {
+      // Reward the energy the level keeps of the coefficient, at most the
+      // energy of the unquantized coefficient.
+      const double kept = MIN((double)abs_level * (1 << q_bits), (double)level_double);
+      cur_cost -= psy_scale * kept;
+    }
 
     if( cur_cost < *coded_cost ) {
       best_abs_level  = abs_level;
@@ -677,6 +768,9 @@ void kvz_rdoq(encoder_state_t * const state, coeff_t *coef, coeff_t *dest_coeff,
   const double *err_scale     = encoder->scaling_list.error_scale[log2_tr_size-2][scalinglist_type][qp_scaled%6];
 
   double block_uncoded_cost = 0;
+
+  // Psycho-visual RDOQ of the luma AC coefficients.
+  const double psy_rdoq = type == 0 ? 2.0 * kvz_psy_scale(state, encoder->cfg.psy_rdoq) : 0.0;
   
   double cost_coeff [ 32 * 32 ];
   double cost_sig   [ 32 * 32 ];
@@ -758,6 +852,9 @@ void kvz_rdoq(encoder_state_t * const state, coeff_t *coef, coeff_t *dest_coeff,
       uint32_t blkpos         = scan[scanpos];
       int32_t q               = quant_coeff[blkpos];
       double temp             = err_scale[blkpos];
+      // temp includes the CTX_FRAC_ONE_BIT scaling of the rate, the bonus is
+      // scaled by it once.
+      const double psy_scale  = (psy_rdoq > 0.0 && blkpos != 0) ? psy_rdoq * sqrt(temp * CTX_FRAC_ONE_BIT) : 0.0;
       int32_t level_double    = coef[blkpos];
       // The scale can exceed 16 bits, so the product can exceed 32 bits.
       level_double            = (int32_t)MIN((int64_t)abs(level_double) * q, MAX_INT - (1 << (q_bits - 1)));
@@ -774,7 +871,7 @@ void kvz_rdoq(encoder_state_t * const state, coeff_t *coef, coeff_t *dest_coeff,
       if( scanpos == last_scanpos ) {
         level            = kvz_get_coded_level(state, &cost_coeff[ scanpos ], &cost_coeff0[ scanpos ], &cost_sig[ scanpos ],
                                              level_double, max_abs_level, 0, one_ctx, abs_ctx, go_rice_param,
-                                             c1_idx, c2_idx, q_bits, temp, 1, type );
+                                             c1_idx, c2_idx, q_bits, temp, 1, type, psy_scale );
       } else {
         uint32_t  pos_y    = blkpos >> log2_block_size;
         uint32_t  pos_x    = blkpos - ( pos_y << log2_block_size );
@@ -782,7 +879,7 @@ void kvz_rdoq(encoder_state_t * const state, coeff_t *coef, coeff_t *dest_coeff,
                                                      log2_block_size, type);
         level              = kvz_get_coded_level(state, &cost_coeff[ scanpos ], &cost_coeff0[ scanpos ], &cost_sig[ scanpos ],
                                              level_double, max_abs_level, ctx_sig, one_ctx, abs_ctx, go_rice_param,
-                                             c1_idx, c2_idx, q_bits, temp, 0, type );
+                                             c1_idx, c2_idx, q_bits, temp, 0, type, psy_scale );
         if (encoder->cfg.signhide_enable) {
           int greater_than_zero = CTX_ENTROPY_BITS(&baseCtx[ctx_sig], 1);
           int zero = CTX_ENTROPY_BITS(&baseCtx[ctx_sig], 0);

@@ -80,7 +80,13 @@ uint32_t kvz_get_coded_level(encoder_state_t * state, double* coded_cost, double
                          uint16_t ctx_num_sig, uint16_t ctx_num_one, uint16_t ctx_num_abs,
                          uint16_t abs_go_rice,
                          uint32_t c1_idx, uint32_t c2_idx,
-                         int32_t q_bits,double temp, int8_t last, int8_t type);
+                         int32_t q_bits,double temp, int8_t last, int8_t type,
+                         double psy_scale);
+
+double kvz_psy_scale(const encoder_state_t *state, double strength);
+unsigned kvz_psy_ac_energy(const kvz_pixel *block, int stride, int width);
+double kvz_psy_rd_cost(const encoder_state_t *state, const lcu_t *lcu,
+                       int x_px, int y_px, int width);
 
 kvz_mvd_cost_func kvz_calc_mvd_cost_cabac;
 

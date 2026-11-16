@@ -1438,6 +1438,100 @@ static void normalize_lcu_weights(encoder_state_t * const state)
 }
 
 // Check if lcu is edge lcu. Return false if frame dimensions are 64 divisible
+/**
+ * \brief Mean of the values of the 16x16 blocks in a size x size area.
+ */
+static double vaq_area_mean(const double *log_var, int w16, int h16, int x0, int y0, int size)
+{
+  double sum = 0.0;
+  int count = 0;
+  for (int y = y0 / 16; y < MIN(h16, (y0 + size) / 16); y++) {
+    for (int x = x0 / 16; x < MIN(w16, (x0 + size) / 16); x++) {
+      sum += log_var[x + y * w16];
+      count++;
+    }
+  }
+  return count ? sum / count : 0.0;
+}
+
+/**
+ * \brief Variance adaptive quantization from the variances of 16x16 blocks.
+ *
+ * The QP offset of a CTU (and of a 32x32 quantization group, if used) is
+ * the strength times the difference between the mean of the log-variances
+ * of the 16x16 blocks it covers and the mean of the whole picture. A sharp
+ * line in an otherwise flat CTU raises the variance of the CTU a lot but
+ * the mean of the log-variances only a little, so the flat areas around
+ * the line keep a low QP.
+ */
+static void vaq_block_offsets(encoder_state_t * const state)
+{
+  const kvz_config *const cfg = &state->encoder_control->cfg;
+  const videoframe_t *const frame = state->tile->frame;
+  const kvz_picture *const src = frame->source;
+  const enum kvz_chroma_format csp = cfg->chroma_format;
+  const bool has_chroma = csp != KVZ_CSP_400;
+  const int shift_w = KVZ_CSP_SHIFT_W(csp);
+  const int shift_h = KVZ_CSP_SHIFT_H(csp);
+  const double d = cfg->vaq * 0.1; // Same strength scale as the CTU mode.
+
+  const int w16 = CEILDIV(frame->width, 16);
+  const int h16 = CEILDIV(frame->height, 16);
+  double *log_var = MALLOC(double, w16 * h16);
+  if (!log_var) return;
+
+  double frame_sum = 0.0;
+  for (int by = 0; by < h16; by++) {
+    for (int bx = 0; bx < w16; bx++) {
+      kvz_pixel tmp[16 * 16];
+      const int px = bx * 16;
+      const int py = by * 16;
+      const int bw = MIN(16, frame->width - px);
+      const int bh = MIN(16, frame->height - py);
+      kvz_pixels_blit(&src->y[px + py * src->stride], tmp, bw, bh, src->stride, bw);
+      double var = kvz_pixel_var(tmp, bw * bh);
+      if (has_chroma) {
+        const int cw = MAX(1, bw >> shift_w);
+        const int ch = MAX(1, bh >> shift_h);
+        const int cx = px >> shift_w;
+        const int cy = py >> shift_h;
+        kvz_pixels_blit(&src->u[cx + cy * src->stride_c], tmp, cw, ch, src->stride_c, cw);
+        var += kvz_pixel_var(tmp, cw * ch);
+        kvz_pixels_blit(&src->v[cx + cy * src->stride_c], tmp, cw, ch, src->stride_c, cw);
+        var += kvz_pixel_var(tmp, cw * ch);
+      }
+      // +1 keeps completely flat blocks finite.
+      log_var[bx + by * w16] = log(1.0 + var);
+      frame_sum += log_var[bx + by * w16];
+    }
+  }
+  const double frame_mean = frame_sum / (w16 * h16);
+
+  const int lcus_x = frame->width_in_lcu;
+  const int lcus_y = frame->height_in_lcu;
+  for (int y = 0; y < lcus_y; y++) {
+    for (int x = 0; x < lcus_x; x++) {
+      state->frame->aq_offsets[x + y * lcus_x] =
+        d * (vaq_area_mean(log_var, w16, h16, x * LCU_WIDTH, y * LCU_WIDTH, LCU_WIDTH) - frame_mean);
+    }
+  }
+
+  if (state->frame->vaq_offsets32) {
+    // 32x32 offsets in the coordinates of the whole picture.
+    const int w32 = CEILDIV(state->encoder_control->in.width, 32);
+    const int x32 = state->tile->offset_x / 32;
+    const int y32 = state->tile->offset_y / 32;
+    for (int y = 0; y < CEILDIV(frame->height, 32); y++) {
+      for (int x = 0; x < CEILDIV(frame->width, 32); x++) {
+        state->frame->vaq_offsets32[(x + x32) + (y + y32) * w32] =
+          d * (vaq_area_mean(log_var, w16, h16, x * 32, y * 32, 32) - frame_mean);
+      }
+    }
+  }
+
+  FREE_POINTER(log_var);
+}
+
 static bool edge_lcu(int id, int lcus_x, int lcus_y, bool xdiv64, bool ydiv64)
 {
   if (xdiv64 && ydiv64) {
@@ -1645,7 +1739,9 @@ static void encoder_state_init_new_frame(encoder_state_t * const state, kvz_pict
   }
 
   // Variance adaptive quantization
-  if (cfg->vaq) {
+  if (cfg->vaq && cfg->vaq_mode == KVZ_VAQ_BLOCK) {
+    vaq_block_offsets(state);
+  } else if (cfg->vaq) {
     const bool has_chroma = state->encoder_control->cfg.chroma_format != KVZ_CSP_400;
     const int shift_w = SHIFT_W;
     const int shift_h = SHIFT_H;
@@ -1877,7 +1973,9 @@ static void encoder_state_init_new_frame(encoder_state_t * const state, kvz_pict
         for (int x = 0; x < w32; x++) {
           const int lcu = (x >> 1) + (y >> 1) * w_lcu;
           double off = 0.0;
-          if (cfg->vaq) {
+          if (cfg->vaq && state->frame->vaq_offsets32) {
+            off = state->frame->vaq_offsets32[x + y * w32];
+          } else if (cfg->vaq) {
             off = state->frame->aq_offsets[lcu] - (qg && state->frame->la->ctu_offsets ? state->frame->la->ctu_offsets[lcu] : 0.0);
           }
           double q = qg ? qg[x + y * w32] : 0.0;

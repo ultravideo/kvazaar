@@ -248,6 +248,12 @@ enum kvz_rc_algorithm
   KVZ_ABR = 3, //!< Lookahead complexity based average bitrate
 };
 
+enum kvz_vaq_mode
+{
+  KVZ_VAQ_CTU = 0,   //!< Variance of the whole CTU.
+  KVZ_VAQ_BLOCK = 1, //!< Mean of the log-variances of the 16x16 blocks.
+};
+
 enum kvz_file_format
 {
   KVZ_FORMAT_AUTO = 0,
@@ -552,6 +558,19 @@ typedef struct kvz_config
   /** \brief Adaptive GOP: the lookahead chooses the length of each random
    *         access mini-GOP and places the periodic key pictures. */
   int8_t adaptive_gop;
+
+  /** \brief Psycho-visual rate-distortion optimization strength. Rewards
+   *         reconstructions that keep the texture energy of the source.
+   *         0.0 disables. */
+  double psy_rd;
+
+  /** \brief Psycho-visual strength of the RDOQ. Biases the RDOQ against
+   *         zeroing the AC coefficients of the luma. 0.0 disables. */
+  double psy_rdoq;
+
+  /** \brief Measurement of the variance adaptive quantization.
+   *         See enum kvz_vaq_mode. */
+  int8_t vaq_mode;
 
 } kvz_config;
 

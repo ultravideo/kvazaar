@@ -18,6 +18,7 @@ http://ultravideo.fi/#encoder for more information.
   - [Parameters](#parameters)
   - [LP-GOP syntax](#lp-gop-syntax)
   - [Lookahead](#lookahead)
+  - [Tunings and psycho-visual tools](#tunings-and-psycho-visual-tools)
 - [Presets](#presets)
 - [Kvazaar library](#kvazaar-library)
 - [Compiling Kvazaar](#compiling-kvazaar)
@@ -70,6 +71,16 @@ Presets:
                                    - ultrafast, superfast, veryfast, faster,
                                      fast, medium, slow, slower, veryslow
                                      placebo
+      --tune <string>        : Adjust the settings for a type of content or
+                               a quality metric. Applied on top of the
+                               earlier options, so give it after --preset.
+                                   - psnr: --vaq 0 --psy-rd 0 --psy-rdoq 0
+                                   - ssim: --vaq 5 --vaq-mode block
+                                     --psy-rd 0 --psy-rdoq 0
+                                   - anim:
+                                     --vaq 5 --vaq-mode block
+                                     --psy-rd 0.4 --psy-rdoq 0.5
+                                     --deblock 1:1
 
 Input:
   -n, --frames <integer>     : Number of frames to code [all]
@@ -202,6 +213,11 @@ Video structure:
       --(no-)vaq <integer>   : Enable variance adaptive quantization with given
                                strength, in range 1..20. Recommended: 5.
                                [disabled]
+      --vaq-mode <string>    : Variance measure of --vaq. [ctu]
+                                   - ctu: Variance of the whole CTU.
+                                   - block: Mean of the log-variances of
+                                     the 16x16 blocks. Edges raise the QP
+                                     of flat areas next to them less.
       --crf <float>          : Constant rate factor, 0..51. Selects the
                                frame QP from the frame complexity measured
                                by the lookahead. Enables the lookahead.
@@ -249,6 +265,15 @@ Compression tools:
                                    - full: Full SAO
       --(no-)rdoq            : Rate-distortion optimized quantization [enabled]
       --(no-)rdoq-skip       : Skip RDOQ for 4x4 blocks. [disabled]
+      --psy-rd <float>       : Psycho-visual rate-distortion strength,
+                               0.0..10.0. Favours reconstructions that keep
+                               the amount of texture of the source, which
+                               lowers PSNR. Most effective with --rd 2 or
+                               higher. 0.0 disables. [0.0]
+      --psy-rdoq <float>     : Psycho-visual RDOQ strength, 0.0..50.0. Makes
+                               the RDOQ keep more of the luma AC
+                               coefficients. Requires --rdoq. 0.0
+                               disables. [0.0]
       --(no-)signhide        : Sign hiding [disabled]
       --(no-)smp             : Symmetric motion partition [disabled]
       --(no-)amp             : Asymmetric motion partition [disabled]
@@ -474,6 +499,26 @@ kvazaar -i input.yuv --input-res 1920x1080 -o out.hevc --crf 28 --mctf --adaptiv
 The lookahead runs in its own thread, and the output does not depend on
 the number of threads. It is not supported with interlaced coding, and
 `--bitrate` uses the lambda rate control with interlaced coding.
+
+### Tunings and psycho-visual tools
+`--tune` sets options for a quality metric or a type of content. Give it
+after `--preset`; options given after `--tune` override it.
+
+- `psnr`: `--vaq 0 --psy-rd 0 --psy-rdoq 0` (the defaults).
+- `ssim`: `--vaq 5 --vaq-mode block`.
+- `anim`: `--vaq 5 --vaq-mode block --psy-rd 0.4 --psy-rdoq 0.5 --deblock 1:1`,
+  for flat areas and gradients next to sharp lines.
+
+The tools:
+
+- `--psy-rd`: keeps texture and grain in the mode decision instead of
+  blurring it. Works best with `--rd 2` or higher.
+- `--psy-rdoq`: zeroes fewer small coefficients in the RDOQ.
+- `--vaq-mode block`: computes the VAQ offset from 16x16 blocks, so a sharp
+  line no longer raises the QP of the flat area around it.
+
+The psycho-visual tools lower PSNR and SSIM even when they look better, and
+too high strengths add noise to flat areas.
 
 ## Presets
 The names of the presets are the same as with x264: ultrafast,
