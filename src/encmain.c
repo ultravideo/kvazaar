@@ -183,6 +183,9 @@ typedef struct {
   // Picture and thread status passed from input thread to main thread.
   kvz_picture *img_in;
   int retval;
+
+  // Set by the main thread to stop the input thread.
+  bool stop;
 } input_handler_args;
 
 #define RETVAL_RUNNING 0
@@ -284,6 +287,7 @@ static void* input_read_thread(void* in_args)
 
     // Wait until main thread is ready to receive the next frame.
     kvz_sem_wait(args->available_input_slots);
+    if (args->stop) goto stopped;
     args->img_in = frame_in;
     args->retval = retval;
     // Unlock main_thread_mutex to notify main thread that the new img_in
@@ -296,12 +300,15 @@ static void* input_read_thread(void* in_args)
 done:
   // Wait until main thread is ready to receive the next frame.
   kvz_sem_wait(args->available_input_slots);
-  args->img_in = NULL;
-  args->retval = retval;
-  // Unlock main_thread_mutex to notify main thread that the new img_in
-  // and retval have been placed to args.
-  kvz_sem_post(args->filled_input_slots);
+  if (!args->stop) {
+    args->img_in = NULL;
+    args->retval = retval;
+    // Unlock main_thread_mutex to notify main thread that the new img_in
+    // and retval have been placed to args.
+    kvz_sem_post(args->filled_input_slots);
+  }
 
+stopped:
   // Do some cleaning up.
   args->api->picture_free(frame_in);
 
@@ -311,6 +318,23 @@ done:
   pthread_exit(NULL);
   #endif
   return NULL;
+}
+
+
+/**
+* \brief Stop the input thread and wait for it to exit
+*
+* Used when the main thread stops before all input has been read.
+*/
+static void stop_input_thread(input_handler_args *args, pthread_t thread)
+{
+  if (args->retval == RETVAL_RUNNING) {
+    // The input thread is reading the next picture or waiting for the main
+    // thread to take it.
+    args->stop = true;
+    kvz_sem_post(args->available_input_slots);
+  }
+  pthread_join(thread, NULL);
 }
 
 
@@ -676,6 +700,7 @@ int main(int argc, char *argv[])
 
       .img_in = NULL,
       .retval = RETVAL_RUNNING,
+      .stop = false,
     };
     in_args.available_input_slots = available_input_slots;
     in_args.filled_input_slots    = filled_input_slots;
@@ -705,6 +730,7 @@ int main(int argc, char *argv[])
       }
 
       if (in_args.retval == EXIT_FAILURE) {
+        stop_input_thread(&in_args, input_thread);
         goto exit_failure;
       }
 
@@ -722,6 +748,7 @@ int main(int argc, char *argv[])
                                &info_out)) {
         fprintf(stderr, "Failed to encode image.\n");
         api->picture_free(cur_in_img);
+        stop_input_thread(&in_args, input_thread);
         goto exit_failure;
       }
 
@@ -741,6 +768,7 @@ int main(int argc, char *argv[])
             fprintf(stderr, "Failed to write data to file.\n");
             api->picture_free(cur_in_img);
             api->chunk_free(chunks_out);
+            stop_input_thread(&in_args, input_thread);
             goto exit_failure;
           }
           written += chunk->len;

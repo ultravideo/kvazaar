@@ -309,6 +309,20 @@ static int encode_internal(kvz_encoder *enc,
     // the next frame is done.
     kvz_threadqueue_free_job(&output_state->tqj_bitstream_written);
 
+    if (output_state->frame->encoding_failed) {
+      // The bitstream of the frame is invalid. Discard it and fail this and
+      // all further calls.
+      kvz_bitstream_free_chunks(kvz_bitstream_take_chunks(&output_state->stream));
+      output_state->frame->done = 1;
+      output_state->frame->prepared = 0;
+      enc->frames_done += 1;
+      enc->out_state_num = (enc->out_state_num + 1) % (enc->num_encoder_states);
+      enc->failed = true;
+      fprintf(stderr, "Encoding the picture with POC %d failed.\n",
+              output_state->frame->poc);
+      return 0;
+    }
+
     // Get stream length before taking chunks since that clears the stream.
     if (len_out) *len_out = kvz_bitstream_tell(&output_state->stream) / 8;
     if (data_out) *data_out = kvz_bitstream_take_chunks(&output_state->stream);
@@ -416,6 +430,14 @@ static int kvazaar_encode(kvz_encoder *enc,
                           kvz_picture **src_out,
                           kvz_frame_info *info_out)
 {
+  if (enc->failed) {
+    if (data_out) *data_out = NULL;
+    if (len_out) *len_out = 0;
+    if (pic_out) *pic_out = NULL;
+    if (src_out) *src_out = NULL;
+    return 0;
+  }
+
   if (enc->control->lookahead) {
     return encode_with_lookahead(enc, pic_in, data_out, len_out, pic_out, src_out, info_out);
   }
@@ -445,6 +467,8 @@ static int kvazaar_field_encoding_adapter(kvz_encoder *enc,
     kvz_data_chunk* data_out;
     uint32_t len_out;
   } first = { 0, 0 }, second = { 0, 0 };
+
+  if (pic_out) *pic_out = NULL;
 
   if (pic_in != NULL) {
     first_field = kvz_image_alloc(state->encoder_control->cfg.chroma_format, state->encoder_control->in.width, state->encoder_control->in.height);
@@ -505,6 +529,11 @@ kvazaar_field_encoding_adapter_failure:
   kvz_image_free(second_field);
   kvz_bitstream_free_chunks(first.data_out);
   kvz_bitstream_free_chunks(second.data_out);
+  if (pic_out) {
+    // Set by the first field when encoding the second field failed.
+    kvz_image_free(*pic_out);
+    *pic_out = NULL;
+  }
   return 0;
 }
 

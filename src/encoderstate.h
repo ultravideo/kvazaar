@@ -192,6 +192,14 @@ typedef struct encoder_state_config_frame_t {
   bool done;
 
   /**
+   * \brief Indicates that encoding the frame failed and its bitstream is
+   * invalid.
+   *
+   * Set by the encoding jobs and checked when the frame is output.
+   */
+  bool encoding_failed;
+
+  /**
    * \brief Information about the coded LCUs.
    *
    * Used for rate control.

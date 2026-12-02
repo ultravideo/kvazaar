@@ -64,6 +64,7 @@ static int encoder_state_config_frame_init(encoder_state_t * const state) {
   state->frame->cur_gop_bits_coded = 0;
   state->frame->prepared = 0;
   state->frame->done = 1;
+  state->frame->encoding_failed = false;
 
   state->frame->rc_alpha = 3.2003;
   state->frame->rc_beta = -1.367;

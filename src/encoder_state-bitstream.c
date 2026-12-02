@@ -910,8 +910,12 @@ static void kvz_encoder_state_write_bitstream_slice_header_independent(
           }
           if (!found) poc_shift++;
           if (j + poc_shift == ref_negative) {
-            fprintf(stderr, "Failure, reference not found!");
-            exit(EXIT_FAILURE);
+            // The reference picture set of the GOP does not match the
+            // pictures in the DPB. Report the error to the application
+            // instead of writing an invalid slice header.
+            fprintf(stderr, "Failure, reference not found!\n");
+            state->frame->encoding_failed = true;
+            return;
           }
         } while (!found);
       }
@@ -937,8 +941,12 @@ static void kvz_encoder_state_write_bitstream_slice_header_independent(
           }
           if (!found) poc_shift++;
           if (j + poc_shift == ref_positive) {
-            fprintf(stderr, "Failure, reference not found!");
-            exit(EXIT_FAILURE);
+            // The reference picture set of the GOP does not match the
+            // pictures in the DPB. Report the error to the application
+            // instead of writing an invalid slice header.
+            fprintf(stderr, "Failure, reference not found!\n");
+            state->frame->encoding_failed = true;
+            return;
           }
         } while (!found);
       }

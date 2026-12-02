@@ -78,6 +78,14 @@ struct kvz_encoder {
   bool scenecut_pending;
   /** \brief The input buffer has been restarted for the next scene cut picture. */
   bool scenecut_ready;
+
+  /**
+   * \brief Encoding a frame has failed.
+   *
+   * The encoder cannot be used for encoding after that and all calls to
+   * encoder_encode fail.
+   */
+  bool failed;
 };
 
 #endif // KVAZAAR_INTERNAL_H_

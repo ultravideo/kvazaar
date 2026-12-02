@@ -873,7 +873,8 @@ typedef struct kvz_api {
    * \param pic_out   Returns the reconstructed picture.
    * \param src_out   Returns the original picture.
    * \param info_out  Returns information about the encoded picture.
-   * \return          1 on success, 0 on error.
+   * \return          1 on success, 0 on error. After an error, the encoder
+   *                  can only be closed; all further calls fail.
    */
   int           (*encoder_encode)(kvz_encoder *encoder,
                                   kvz_picture *pic_in,

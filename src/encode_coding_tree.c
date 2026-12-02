@@ -1255,9 +1255,10 @@ void kvz_encode_coding_tree(encoder_state_t * const state,
 #endif
 
   else {
-    // CU type not set. Should not happen.
+    // CU type not set. Should not happen. Without asserts, report the error
+    // to the application instead of outputting an invalid bitstream.
     assert(0);
-    exit(1);
+    state->frame->encoding_failed = true;
   }
 
 end:
