@@ -288,6 +288,10 @@ typedef int16_t coeff_t;
 #define SAO_OFFSET_SHIFT (KVZ_BIT_DEPTH > 10 ? KVZ_BIT_DEPTH - 10 : 0)
 
 #define MAX_TILES_PER_DIM 48
+// Minimum tile column width / row height in luma samples when tiles are
+// enabled (H.265 Annex A general profile constraints).
+#define MIN_TILE_WIDTH 256
+#define MIN_TILE_HEIGHT 64
 #define MAX_SLICES 16
 
 /* Inlining functions */

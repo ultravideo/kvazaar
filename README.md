@@ -365,6 +365,12 @@ Parallel processing:
                                                row column pixel coordinates.
                                    - u<int>: Number of tile rows of uniform
                                              height.
+                               When tiles are used, every tile column must be
+                               at least 256 and every tile row at least 64
+                               luma samples (4 and 1 CTUs) as required by
+                               the HEVC profiles. A partial CTU at the right
+                               or bottom edge counts as a whole CTU. Pictures
+                               narrower than 4 CTUs cannot use tiles.
       --slices <string>      : Control how slices are used.
                                    - tiles: Put tiles in independent slices.
                                    - wpp: Put rows in dependent slices.

@@ -503,6 +503,37 @@ encoder_control_t* kvz_encoder_control_init(const kvz_config *const cfg)
       encoder->tiles_uniform_spacing_flag = 0;
     }
 
+    // Annex A (general profile constraints of all the profiles Kvazaar
+    // signals): when tiles_enabled_flag is 1, ColumnWidthInLumaSamples[i]
+    // shall be >= 256 and RowHeightInLumaSamples[j] >= 64. Both are defined
+    // as the size in CTUs << CtbLog2SizeY (6.5.1), so a partial CTU at the
+    // picture edge counts as a whole CTU. This matches HM's check in
+    // TComPicSym::initTiles.
+    if (encoder->tiles_enable) {
+      const int32_t min_col_width_in_lcu  = (MIN_TILE_WIDTH  + LCU_WIDTH - 1) / LCU_WIDTH;
+      const int32_t min_row_height_in_lcu = (MIN_TILE_HEIGHT + LCU_WIDTH - 1) / LCU_WIDTH;
+      bool tile_size_error = false;
+      for (int i = 0; i < encoder->cfg.tiles_width_count; ++i) {
+        if (tiles_col_width[i] < min_col_width_in_lcu) {
+          fprintf(stderr, "Input error: tile column %d is %d luma samples (%d CTUs) wide, "
+                  "but HEVC requires tile columns to be at least %d luma samples wide.\n",
+                  i, tiles_col_width[i] * LCU_WIDTH, tiles_col_width[i], MIN_TILE_WIDTH);
+          tile_size_error = true;
+        }
+      }
+      for (int i = 0; i < encoder->cfg.tiles_height_count; ++i) {
+        if (tiles_row_height[i] < min_row_height_in_lcu) {
+          fprintf(stderr, "Input error: tile row %d is %d luma samples (%d CTUs) high, "
+                  "but HEVC requires tile rows to be at least %d luma samples high.\n",
+                  i, tiles_row_height[i] * LCU_WIDTH, tiles_row_height[i], MIN_TILE_HEIGHT);
+          tile_size_error = true;
+        }
+      }
+      if (tile_size_error) {
+        goto init_failed;
+      }
+    }
+
     //(6-5) in ITU-T Rec. H.265 (04/2013)
     tiles_col_bd[0] = 0;
     for (int i = 0; i < encoder->cfg.tiles_width_count; ++i) {
