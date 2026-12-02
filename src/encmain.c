@@ -761,7 +761,9 @@ int main(int argc, char *argv[])
           // the latest frame is counted for the amount that it contributed to this current second
           bits_this_second += len_out - leftover_bits;
 
-          if (bits_this_second > encoder->cfg.max_bitrate) {
+          // An automatically selected level only limits the bitrate when
+          // rate control is used, so only warn about an explicit level.
+          if (!encoder->level_auto && bits_this_second > encoder->cfg.max_bitrate) {
             fprintf(stderr, "Level warning: This %s's bitrate (%llu bits/s) reached the maximum bitrate (%u bits/s) of %s tier level %g.",
               framerate >= 1.0f ? "second" : "frame",
               (unsigned long long) bits_this_second,

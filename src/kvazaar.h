@@ -409,7 +409,13 @@ typedef struct kvz_config
    */
   int32_t erp_aqp;
 
-  /** \brief The HEVC level */
+  /**
+   * \brief The HEVC level times 10 (e.g. 41 for level 4.1).
+   *
+   * 0 (the default) selects the lowest level whose limits hold for the
+   * picture size, frame rate, tiles and, with rate control, the target
+   * bitrate. Level 6.2 is used with a warning if no level fits.
+   */
   uint8_t level;
   /** \brief Whether we ignore and just warn from all of the errors about the output not conforming to the level's requirements. */
   uint8_t force_level;

@@ -154,8 +154,8 @@ int kvz_config_init(kvz_config *cfg)
 
   cfg->optional_key = NULL;
 
-  cfg->level = 62; // default hevc level, 6.2 (the highest)
-  cfg->force_level = true; // don't care about level limits by-default
+  cfg->level = 0; // select the lowest level that fits automatically
+  cfg->force_level = true; // with an explicit level, only warn about level limits
   cfg->high_tier = false;
 
   cfg->me_max_steps = (uint32_t)-1;
@@ -1935,32 +1935,105 @@ int kvz_config_validate(const kvz_config *const cfg)
   return !error;
 }
 
+// HEVC level limits (Tables A.8 and A.9): level * 10, max luma sample rate,
+// max luma picture size, main tier max bitrate (kbit/s), max tile rows and
+// max tile columns.
+static const struct {
+  uint8_t level;
+  uint32_t lsr;
+  uint32_t lps;
+  uint32_t main_bitrate;
+  uint8_t max_tile_rows;
+  uint8_t max_tile_cols;
+} LEVEL_CONSTRAINTS[13] = {
+  { 10, 552960, 36864, 128, 1, 1 }, // 1
+
+  { 20, 3686400, 122880, 1500, 1, 1 }, // 2
+  { 21, 7372800, 245760, 3000, 1, 1 }, // 2.1
+
+  { 30, 16588800, 552960, 6000, 2, 2 },  // 3
+  { 31, 33177600, 983040, 10000, 3, 3 }, // 3.1
+
+  { 40, 66846720, 2228224, 12000, 5, 5 },  // 4
+  { 41, 133693440, 2228224, 20000, 5, 5 }, // 4.1
+
+  { 50, 267386880, 8912896, 25000, 11, 10 },  // 5
+  { 51, 534773760, 8912896, 40000, 11, 10 },  // 5.1
+  { 52, 1069547520, 8912896, 60000, 11, 10 }, // 5.2
+
+  { 60, 1069547520, 35651584, 60000, 22, 20 },  // 6
+  { 61, 2139095040, 35651584, 120000, 22, 20 }, // 6.1
+  { 62, 4278190080, 35651584, 240000, 22, 20 }, // 6.2
+};
+
+// bit rates for the high-tiers of the levels from 4 to 6.2
+static const uint32_t HIGH_TIER_BITRATES[8] = {
+  30000, 50000, 100000, 160000, 240000, 240000, 480000, 800000
+};
+
+/**
+ * \brief Select the lowest HEVC level whose limits hold.
+ *
+ * Used when cfg->level is 0 (automatic). Checks the picture dimensions and
+ * size, the luma sample rate, the numbers of tile columns and rows and, when
+ * rate control is used, the maximum bitrate of the tier.
+ *
+ * \param cfg           configuration
+ * \param pic_width     coded picture width (pic_width_in_luma_samples)
+ * \param pic_height    coded picture height (pic_height_in_luma_samples)
+ * \param rate_num      numerator of the coded picture rate
+ * \param rate_denom    denominator of the coded picture rate
+ * \param level         set to the selected level, or 62 if none fits
+ * \param max_bitrate   set to the maximum bitrate (bits/s) of the level
+ * \return 1 if a level fits, 0 if none does and level 6.2 is used
+ */
+int kvz_config_select_level(const kvz_config *cfg,
+                            uint32_t pic_width, uint32_t pic_height,
+                            uint64_t rate_num, uint64_t rate_denom,
+                            uint8_t *level, uint32_t *max_bitrate)
+{
+  const int num_levels = sizeof(LEVEL_CONSTRAINTS) / sizeof(LEVEL_CONSTRAINTS[0]);
+  const uint64_t samples = (uint64_t)pic_width * pic_height;
+  if (rate_denom == 0) rate_denom = 1;
+
+  int fits = 0;
+  int idx;
+  for (idx = 0; idx < num_levels; ++idx) {
+    // High tier is only defined for level 4 and higher.
+    if (cfg->high_tier && LEVEL_CONSTRAINTS[idx].level < 40) continue;
+
+    const uint64_t lps = LEVEL_CONSTRAINTS[idx].lps;
+    const uint64_t lsr = LEVEL_CONSTRAINTS[idx].lsr;
+    const uint64_t max_dim_squared = 8 * lps;
+    const uint32_t bitrate = 1000 * (cfg->high_tier ? HIGH_TIER_BITRATES[idx - 5]
+                                                    : LEVEL_CONSTRAINTS[idx].main_bitrate);
+
+    if ((uint64_t)pic_width * pic_width > max_dim_squared) continue;
+    if ((uint64_t)pic_height * pic_height > max_dim_squared) continue;
+    if (samples > lps) continue;
+    if (samples * rate_num > lsr * rate_denom) continue;
+    if (cfg->tiles_width_count > LEVEL_CONSTRAINTS[idx].max_tile_cols) continue;
+    if (cfg->tiles_height_count > LEVEL_CONSTRAINTS[idx].max_tile_rows) continue;
+    if (cfg->target_bitrate > 0 && (uint32_t)cfg->target_bitrate > bitrate) continue;
+
+    fits = 1;
+    break;
+  }
+
+  if (!fits) idx = num_levels - 1;
+
+  *level = LEVEL_CONSTRAINTS[idx].level;
+  *max_bitrate = 1000 * (cfg->high_tier ? HIGH_TIER_BITRATES[idx - 5]
+                                        : LEVEL_CONSTRAINTS[idx].main_bitrate);
+  return fits;
+}
+
 static int validate_hevc_level(kvz_config *const cfg) {
-  static const struct { uint32_t lsr; uint32_t lps; uint32_t main_bitrate; } LEVEL_CONSTRAINTS[13] = {
-    { 552960, 36864, 128 }, // 1
-
-    { 3686400, 122880, 1500 }, // 2
-    { 7372800, 245760, 3000 }, // 2.1
-
-    { 16588800, 552960, 6000 },  // 3
-    { 33177600, 983040, 10000 }, // 3.1
-
-    { 66846720, 2228224, 12000 },  // 4
-    { 133693440, 2228224, 20000 }, // 4.1
-
-    { 267386880, 8912896, 25000 },  // 5
-    { 534773760, 8912896, 40000 },  // 5.1
-    { 1069547520, 8912896, 60000 }, // 5.2
-
-    { 1069547520, 35651584, 60000 },  // 6
-    { 2139095040, 35651584, 120000 }, // 6.1
-    { 4278190080, 35651584, 240000 }, // 6.2
-  };
-
-  // bit rates for the high-tiers of the levels from 4 to 6.2
-  static const uint32_t HIGH_TIER_BITRATES[8] = {
-    30000, 50000, 100000, 160000, 240000, 240000, 480000, 800000
-  };
+  if (cfg->level == 0) {
+    // Automatic level: selected in kvz_encoder_control_init, where the coded
+    // picture size is known.
+    return 0;
+  }
 
   int level_error = 0;
 

@@ -400,6 +400,28 @@ encoder_control_t* kvz_encoder_control_init(const kvz_config *const cfg)
 
   kvz_encoder_control_input_init(encoder, encoder->cfg.width, encoder->cfg.height);
 
+  if (encoder->cfg.level == 0) {
+    // Select the lowest level that fits the coded pictures. With interlaced
+    // coding the pictures are fields and there are two of them per frame.
+    uint64_t rate_num = encoder->cfg.framerate_num;
+    uint64_t rate_denom = encoder->cfg.framerate_denom;
+    if (rate_num == 0) {
+      rate_num = (uint64_t)(encoder->cfg.framerate * 1000 + 0.5);
+      rate_denom = 1000;
+    }
+    if (encoder->in.source_scan_type != 0) rate_num *= 2;
+
+    encoder->level_auto = true;
+    if (!kvz_config_select_level(&encoder->cfg,
+                                 encoder->in.width, encoder->in.height,
+                                 rate_num, rate_denom,
+                                 &encoder->cfg.level, &encoder->cfg.max_bitrate)) {
+      fprintf(stderr, "Level warning: the picture size, frame rate, bitrate or "
+              "tiles exceed the limits of every %s tier level, using level 6.2.\n",
+              encoder->cfg.high_tier ? "high" : "main");
+    }
+  }
+
   if (encoder->cfg.framerate_num != 0) {
     double framerate = encoder->cfg.framerate_num / (double)encoder->cfg.framerate_denom;
     encoder->target_avg_bppic = encoder->cfg.target_bitrate / framerate;

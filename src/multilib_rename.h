@@ -110,6 +110,7 @@
 #define kvz_config_init                                    KVZ_MULTILIB_NAME(kvz_config_init)
 #define kvz_config_parse                                   KVZ_MULTILIB_NAME(kvz_config_parse)
 #define kvz_config_process_lp_gop                          KVZ_MULTILIB_NAME(kvz_config_process_lp_gop)
+#define kvz_config_select_level                            KVZ_MULTILIB_NAME(kvz_config_select_level)
 #define kvz_config_validate                                KVZ_MULTILIB_NAME(kvz_config_validate)
 #define kvz_constraint_free                                KVZ_MULTILIB_NAME(kvz_constraint_free)
 #define kvz_context_calc_pattern_sig_ctx                   KVZ_MULTILIB_NAME(kvz_context_calc_pattern_sig_ctx)

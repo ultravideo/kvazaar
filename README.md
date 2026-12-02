@@ -189,12 +189,15 @@ Video structure:
       --(no-)erp-aqp         : Use adaptive QP for 360 degree video with
                                equirectangular projection. [disabled]
       --level <number>       : Use the given HEVC level in the output and give
-                               an error if level limits are exceeded. [6.2]
+                               an error if level limits are exceeded. [auto]
                                    - 1, 2, 2.1, 3, 3.1, 4, 4.1, 5, 5.1, 5.2, 6,
                                      6.1, 6.2
+                               By default, the lowest level whose limits hold
+                               for the picture size, frame rate, tiles and,
+                               with rate control, bitrate is used.
       --force-level <number> : Same as --level but warnings instead of errors.
-      --high-tier            : Used with --level. Use high tier bitrate limits
-                               instead of the main tier limits during encoding.
+      --high-tier            : Use high tier bitrate limits instead of the
+                               main tier limits during encoding.
                                High tier requires level 4 or higher.
       --(no-)vaq <integer>   : Enable variance adaptive quantization with given
                                strength, in range 1..20. Recommended: 5.

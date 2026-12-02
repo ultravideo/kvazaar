@@ -49,5 +49,9 @@ int kvz_config_destroy(kvz_config *cfg);
 int kvz_config_parse(kvz_config *cfg, const char *name, const char *value);
 void kvz_config_process_lp_gop(kvz_config *cfg);
 int kvz_config_validate(const kvz_config *cfg);
+int kvz_config_select_level(const kvz_config *cfg,
+                            uint32_t pic_width, uint32_t pic_height,
+                            uint64_t rate_num, uint64_t rate_denom,
+                            uint8_t *level, uint32_t *max_bitrate);
 
 #endif
