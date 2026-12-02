@@ -355,16 +355,16 @@ else()
   set_target_properties(kvazaar PROPERTIES SOVERSION "7" VERSION "7.6.0")
   if(${CMAKE_SYSTEM_PROCESSOR} IN_LIST ALLOW_AVX2) 
     set_property( SOURCE ${LIB_SOURCES_STRATEGIES_AVX2} APPEND PROPERTY COMPILE_FLAGS "-mavx2 -mbmi -mpopcnt -mlzcnt -mbmi2" )
-    set_property( SOURCE ${LIB_SOURCES_STRATEGIES_SSE41} APPEND PROPERTY COMPILE_FLAGS "-msse4.1" )    
-  endif()
-  
-  # CYGWIN, MSYS, and MINGW seem to be needing this but in some cases 
-  # it might be that the toolset is not properly set, so also use this
-  # in cases where we are not sure that it is not needed
-  if((NOT MSVC AND NOT LINUX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT BSD) OR ((CYGWIN OR MSYS OR MINGW) AND CMAKE_C_COMPILER_ID MATCHES "GNU"))
-    set(CMAKE_C_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_C_FLAGS}")
-    # Some of the AVX2 strategies are C++.
-    set(CMAKE_CXX_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_CXX_FLAGS}")
+    set_property( SOURCE ${LIB_SOURCES_STRATEGIES_SSE41} APPEND PROPERTY COMPILE_FLAGS "-msse4.1" )
+
+    # CYGWIN, MSYS, and MINGW seem to be needing this but in some cases
+    # it might be that the toolset is not properly set, so also use this
+    # in cases where we are not sure that it is not needed
+    if((CYGWIN OR MSYS OR MINGW) AND CMAKE_C_COMPILER_ID MATCHES "GNU")
+      set(CMAKE_C_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_C_FLAGS}")
+      # Some of the AVX2 strategies are C++.
+      set(CMAKE_CXX_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_CXX_FLAGS}")
+    endif()
   endif()
 
   if(NOT ANDROID AND NOT EMSCRIPTEN)
