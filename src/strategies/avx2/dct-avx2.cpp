@@ -66,8 +66,8 @@ namespace {
  * with an immediate shift and a constant bias.
  */
 constexpr int log2_size(int n) { return n == 4 ? 2 : n == 8 ? 3 : n == 16 ? 4 : 5; }
-template <int N> constexpr int kFwdShift1 = log2_size(N) - 1 + (KVZ_BIT_DEPTH - 8);
-template <int N> constexpr int kFwdShift2 = log2_size(N) + 6;
+constexpr int kFwdShift1(int n) { return log2_size(n) - 1 + (KVZ_BIT_DEPTH - 8); }
+constexpr int kFwdShift2(int n) { return log2_size(n) + 6; }
 constexpr int kInvShift1 = 7;
 constexpr int kInvShift2 = 12 - (KVZ_BIT_DEPTH - 8);
 
@@ -130,8 +130,8 @@ void matrix_dst_4x4_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)
   __m256i  dst_v = _mm256_load_si256((const __m256i *)  dst);
   __m256i   in_v = _mm256_loadu_si256((const __m256i *)input);
 
-  __m256i tmp    = mul_clip_matrix_4x4_avx2<kFwdShift1<4>>(in_v,  tdst_v);
-  __m256i result = mul_clip_matrix_4x4_avx2<kFwdShift2<4>>(dst_v, tmp);
+  __m256i tmp    = mul_clip_matrix_4x4_avx2<kFwdShift1(4)>(in_v,  tdst_v);
+  __m256i result = mul_clip_matrix_4x4_avx2<kFwdShift2(4)>(dst_v, tmp);
 
   _mm256_storeu_si256((__m256i *)output, result);
 }
@@ -161,8 +161,8 @@ void matrix_dct_4x4_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)
   __m256i  dct_v = _mm256_load_si256((const __m256i *)  dct);
   __m256i   in_v = _mm256_loadu_si256((const __m256i *)input);
 
-  __m256i tmp    = mul_clip_matrix_4x4_avx2<kFwdShift1<4>>(in_v,  tdct_v);
-  __m256i result = mul_clip_matrix_4x4_avx2<kFwdShift2<4>>(dct_v, tmp);
+  __m256i tmp    = mul_clip_matrix_4x4_avx2<kFwdShift1(4)>(in_v,  tdct_v);
+  __m256i result = mul_clip_matrix_4x4_avx2<kFwdShift2(4)>(dct_v, tmp);
 
   _mm256_storeu_si256((__m256i *)output, result);
 }
@@ -386,8 +386,8 @@ void matrix_dct_8x8_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)
 
   __m256i tmpres[4];
 
-  matmul_8x8_a_bt_t<kFwdShift1<8>>(input,  dct, tmpres);
-  matmul_8x8_a_bt<kFwdShift2<8>>(dct, tmpres, output);
+  matmul_8x8_a_bt_t<kFwdShift1(8)>(input,  dct, tmpres);
+  matmul_8x8_a_bt<kFwdShift2(8)>(dct, tmpres, output);
 }
 
 void matrix_idct_8x8_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)
@@ -787,8 +787,8 @@ void matrix_dct_16x16_avx2(int8_t bitdepth, const int16_t *input, int16_t *outpu
 
   // Hack! (A * B^T)^T = B * A^T, so we can dispatch the transpose-produciong
   // multiply completely
-  matmul_16x16_a_bt<kFwdShift1<16>>(d_v, i_v, tmp);
-  matmul_16x16_a_bt<kFwdShift2<16>>(d_v, tmp, o_v);
+  matmul_16x16_a_bt<kFwdShift1(16)>(d_v, i_v, tmp);
+  matmul_16x16_a_bt<kFwdShift2(16)>(d_v, tmp, o_v);
 }
 
 // Rounds, saturates and stores one 32-wide output row from its accumulators
@@ -859,8 +859,8 @@ void mul_clip_matrix_32x32_avx2(const int16_t *left, const int16_t *right, int16
 void matrix_dct_32x32_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)
 {
   ALIGNED(64) int16_t tmp[32 * 32];
-  mul_clip_matrix_32x32_avx2<kFwdShift1<32>>(input, &kvz_g_dct_32_t[0][0], tmp);
-  mul_clip_matrix_32x32_avx2<kFwdShift2<32>>(&kvz_g_dct_32[0][0], tmp, output);
+  mul_clip_matrix_32x32_avx2<kFwdShift1(32)>(input, &kvz_g_dct_32_t[0][0], tmp);
+  mul_clip_matrix_32x32_avx2<kFwdShift2(32)>(&kvz_g_dct_32[0][0], tmp, output);
 }
 
 void matrix_idct_32x32_avx2(int8_t bitdepth, const int16_t *input, int16_t *output)

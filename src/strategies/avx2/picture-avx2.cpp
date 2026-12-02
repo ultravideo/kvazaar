@@ -152,7 +152,7 @@ uint32_t reg_sad_hbd_w(const kvz_pixel *const data1, const kvz_pixel *const data
   __m128i total4 = _mm_setzero_si128();
   int y = 0;
 
-  if constexpr (W == 4) {
+  if (W == 4) {
     // Four rows per vector.
     const int h4 = height & ~3;
     while (y < h4) {
@@ -178,7 +178,7 @@ uint32_t reg_sad_hbd_w(const kvz_pixel *const data1, const kvz_pixel *const data
   } else {
     // Additions to a lane of acc per row pair.
     constexpr int kAddsPerPair = 2 * k16 + (k8 ? 1 : 0);
-    constexpr int kPairs = kHbdSadAdds / kAddsPerPair;
+    constexpr int kPairs = (W == 4)?1:kHbdSadAdds / kAddsPerPair; // Include w==4 to make it work as constexpr
     static_assert(kPairs >= 1, "too wide for 16-bit accumulation");
 
     const int h2 = height & ~1;
@@ -195,17 +195,17 @@ uint32_t reg_sad_hbd_w(const kvz_pixel *const data1, const kvz_pixel *const data
           acc = _mm256_add_epi16(acc, hbd_absdiff(hbd_load16(a + stride1 + 16 * i),
                                                   hbd_load16(b + stride2 + 16 * i)));
         }
-        if constexpr (k8) {
+        if (k8) {
           acc = _mm256_add_epi16(acc, hbd_absdiff(hbd_load_2x8(a + 16 * k16, stride1),
                                                   hbd_load_2x8(b + 16 * k16, stride2)));
         }
-        if constexpr (k4) {
+        if (k4) {
           acc4 = _mm_add_epi16(acc4, hbd_absdiff(hbd_load_2x4(a + W - 4, stride1),
                                                  hbd_load_2x4(b + W - 4, stride2)));
         }
       }
       total = hbd_widen_add(total, acc);
-      if constexpr (k4) {
+      if (k4) {
         total4 = hbd_widen_add(total4, acc4);
       }
     }
@@ -213,7 +213,7 @@ uint32_t reg_sad_hbd_w(const kvz_pixel *const data1, const kvz_pixel *const data
       // Last row of an odd height.
       const kvz_pixel *a = data1 + y * stride1;
       const kvz_pixel *b = data2 + y * stride2;
-      if constexpr (k16 > 0) {
+      if (k16 > 0) {
         __m256i acc = _mm256_setzero_si256();
         KVZ_UNROLL
         for (int i = 0; i < k16; ++i) {
@@ -221,12 +221,12 @@ uint32_t reg_sad_hbd_w(const kvz_pixel *const data1, const kvz_pixel *const data
         }
         total = hbd_widen_add(total, acc);
       }
-      if constexpr (k8 || k4) {
+      if (k8 || k4) {
         __m128i acc = _mm_setzero_si128();
-        if constexpr (k8) {
+        if (k8) {
           acc = hbd_absdiff(hbd_load8(a + 16 * k16), hbd_load8(b + 16 * k16));
         }
-        if constexpr (k4) {
+        if (k4) {
           acc = _mm_add_epi16(acc, hbd_absdiff(hbd_load4(a + W - 4), hbd_load4(b + W - 4)));
         }
         total4 = hbd_widen_add(total4, acc);
@@ -393,9 +393,9 @@ unsigned pixels_calc_ssd_hbd_w(const kvz_pixel *const ref, const kvz_pixel *cons
     for (int y = y0; y < y1; y += kRowsPerVec) {
       const kvz_pixel *a = ref + y * ref_stride;
       const kvz_pixel *b = rec + y * rec_stride;
-      if constexpr (W == 4) {
+      if (W == 4) {
         acc = _mm256_add_epi32(acc, hbd_sqdiff(hbd_load_4x4(a, ref_stride), hbd_load_4x4(b, rec_stride)));
-      } else if constexpr (W == 8) {
+      } else if (W == 8) {
         acc = _mm256_add_epi32(acc, hbd_sqdiff(hbd_load_2x8(a, ref_stride), hbd_load_2x8(b, rec_stride)));
       } else {
         KVZ_UNROLL
@@ -453,10 +453,10 @@ enum { BIPRED_PX_PX, BIPRED_IM_IM, BIPRED_PX_IM };
 template <int MODE>
 KVZ_FORCE_INLINE __m256i bipred_hbd_combine(__m256i a, __m256i b)
 {
-  if constexpr (MODE == BIPRED_PX_PX) {
+  if (MODE == BIPRED_PX_PX) {
     return _mm256_avg_epu16(a, b);
   } else {
-    if constexpr (MODE == BIPRED_PX_IM) {
+    if (MODE == BIPRED_PX_IM) {
       a = _mm256_slli_epi16(a, 14 - KVZ_BIT_DEPTH);
     }
     __m256i s = _mm256_adds_epi16(_mm256_adds_epi16(a, b), _mm256_set1_epi16(1 << (kBipredShift - 1)));
@@ -468,10 +468,10 @@ KVZ_FORCE_INLINE __m256i bipred_hbd_combine(__m256i a, __m256i b)
 template <int MODE>
 KVZ_FORCE_INLINE __m128i bipred_hbd_combine(__m128i a, __m128i b)
 {
-  if constexpr (MODE == BIPRED_PX_PX) {
+  if (MODE == BIPRED_PX_PX) {
     return _mm_avg_epu16(a, b);
   } else {
-    if constexpr (MODE == BIPRED_PX_IM) {
+    if (MODE == BIPRED_PX_IM) {
       a = _mm_slli_epi16(a, 14 - KVZ_BIT_DEPTH);
     }
     __m128i s = _mm_adds_epi16(_mm_adds_epi16(a, b), _mm_set1_epi16(1 << (kBipredShift - 1)));
@@ -991,7 +991,7 @@ template <int N>
 void satd_nxn_dual_hbd_avx2(const pred_buffer preds, const kvz_pixel *const orig,
                             unsigned /* num_modes */, unsigned *costs_out)
 {
-  if constexpr (N == 8) {
+  if (N == 8) {
     unsigned s0, s1;
     satd_8x8_subblock_dual_hbd_avx2(preds[0], preds[1], 8, orig, 8, &s0, &s1);
     costs_out[0] = s0 >> (KVZ_BIT_DEPTH - 8);
@@ -1047,7 +1047,7 @@ void satd_quad_square_hbd_avx2(const kvz_pixel *const *preds, const int stride,
                                const kvz_pixel *orig, const int orig_stride,
                                unsigned *costs_out)
 {
-  if constexpr (N == 8) {
+  if (N == 8) {
     unsigned c[4];
     satd_8x8_subblock_dual_hbd_avx2(preds[0], preds[1], stride, orig, orig_stride, &c[0], &c[1]);
     satd_8x8_subblock_dual_hbd_avx2(preds[2], preds[3], stride, orig, orig_stride, &c[2], &c[3]);

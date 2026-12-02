@@ -493,7 +493,7 @@ ALIGNED(32) const int8_t intra_chroma_linear_interpolation_shuffle_vectors_w4_ho
 
 
 //  Linear interpolation filter for width 4 has a different call, since it uses premade tables for coefficients
-inline void angular_pred_avx2_linear_filter_w4_ver(kvz_pixel* dst, const kvz_pixel* const ref, const int16_t* delta_int, const int32_t pred_mode)
+static FORCE_INLINE void angular_pred_avx2_linear_filter_w4_ver(kvz_pixel* dst, const kvz_pixel* const ref, const int16_t* delta_int, const int32_t pred_mode)
 {
   const int16_t* dint = delta_int;
   const __m128i v16s = _mm_set1_epi16(16);
@@ -527,7 +527,7 @@ inline void angular_pred_avx2_linear_filter_w4_ver(kvz_pixel* dst, const kvz_pix
 }
 
 
-inline void angular_pred_avx2_linear_filter_w8_ver(kvz_pixel* dst, const kvz_pixel* const ref, const int16_t* delta_int, const int pred_mode)
+static FORCE_INLINE void angular_pred_avx2_linear_filter_w8_ver(kvz_pixel* dst, const kvz_pixel* const ref, const int16_t* delta_int, const int pred_mode)
 {
   const int height = 8;
   const __m128i v16s = _mm_set1_epi16(16);
@@ -646,7 +646,7 @@ inline void angular_pred_avx2_linear_filter_w32_ver(kvz_pixel* dst, const kvz_pi
 }
 
 
-inline void angular_pred_avx2_linear_filter_w4_hor(kvz_pixel* dst, const kvz_pixel* const ref, const int mode, const int16_t* delta_int)
+static FORCE_INLINE void angular_pred_avx2_linear_filter_w4_hor(kvz_pixel* dst, const kvz_pixel* const ref, const int mode, const int16_t* delta_int)
 {
   const int16_t* dint = delta_int;
   const __m128i v16s = _mm_set1_epi16(16);
@@ -681,7 +681,7 @@ inline void angular_pred_avx2_linear_filter_w4_hor(kvz_pixel* dst, const kvz_pix
 }
 
 
-inline void angular_pred_avx2_linear_filter_w8_hor(kvz_pixel* dst, const kvz_pixel* const ref, const int mode, const int16_t* delta_int)
+static FORCE_INLINE void angular_pred_avx2_linear_filter_w8_hor(kvz_pixel* dst, const kvz_pixel* const ref, const int mode, const int16_t* delta_int)
 {
   const int height = 8;
   const int16_t* dint = delta_int;
@@ -884,15 +884,15 @@ void angular_pred_w(const int_fast8_t intra_mode,
   // The mode is not horizontal or vertical, we have to do interpolation.
   if (vertical_mode) {
     const int16_t *delta_int = &delta_int_table[(34 - intra_mode) * 32];
-    if constexpr (W == 4) angular_pred_avx2_linear_filter_w4_ver(dst, ref_main, delta_int, intra_mode);
-    else if constexpr (W == 8) angular_pred_avx2_linear_filter_w8_ver(dst, ref_main, delta_int, intra_mode);
-    else if constexpr (W == 16) angular_pred_avx2_linear_filter_w16_ver(dst, ref_main, delta_int, intra_mode);
+    if (W == 4) angular_pred_avx2_linear_filter_w4_ver(dst, ref_main, delta_int, intra_mode);
+    else if (W == 8) angular_pred_avx2_linear_filter_w8_ver(dst, ref_main, delta_int, intra_mode);
+    else if (W == 16) angular_pred_avx2_linear_filter_w16_ver(dst, ref_main, delta_int, intra_mode);
     else angular_pred_avx2_linear_filter_w32_ver(dst, ref_main, delta_int, intra_mode);
   } else {
     const int16_t *delta_int = &delta_int_table[(intra_mode - 2) * 32];
-    if constexpr (W == 4) angular_pred_avx2_linear_filter_w4_hor(dst, ref_main, intra_mode, delta_int);
-    else if constexpr (W == 8) angular_pred_avx2_linear_filter_w8_hor(dst, ref_main, intra_mode, delta_int);
-    else if constexpr (W == 16) angular_pred_avx2_linear_filter_w16_hor(dst, ref_main, intra_mode, delta_int);
+    if (W == 4) angular_pred_avx2_linear_filter_w4_hor(dst, ref_main, intra_mode, delta_int);
+    else if (W == 8) angular_pred_avx2_linear_filter_w8_hor(dst, ref_main, intra_mode, delta_int);
+    else if (W == 16) angular_pred_avx2_linear_filter_w16_hor(dst, ref_main, intra_mode, delta_int);
     else angular_pred_avx2_linear_filter_w32_hor(dst, ref_main, intra_mode, delta_int);
   }
 }
@@ -943,7 +943,7 @@ void planar_w(const uint8_t *const ref_top, const uint8_t *const ref_left, uint8
   const int16_t top_right = ref_top[W + 1];
   const int16_t bottom_left = ref_left[W + 1];
 
-  if constexpr (W == 8) {
+  if (W == 8) {
     const __m128i top = _mm_cvtepu8_epi16(_mm_loadl_epi64((const __m128i *)(ref_top + 1)));
     const __m128i x_plus_1 = _mm_setr_epi16(1, 2, 3, 4, 5, 6, 7, 8);
     const __m128i w_minus_x_plus_1 = _mm_sub_epi16(_mm_set1_epi16(W), x_plus_1);
@@ -957,7 +957,7 @@ void planar_w(const uint8_t *const ref_top, const uint8_t *const ref_left, uint8
       _mm_storel_epi64((__m128i *)&dst[y * W], _mm_packus_epi16(sum, sum));
     }
   } else {
-    constexpr int kVecs = W / 16;
+    constexpr int kVecs = W >= 16 ? W / 16 : 1; // W == 8 takes the branch above
     __m256i ver[kVecs], ver_step[kVecs], w_minus_x_plus_1[kVecs], hor_const[kVecs];
     KVZ_UNROLL
     for (int i = 0; i < kVecs; ++i) {
@@ -978,11 +978,11 @@ void planar_w(const uint8_t *const ref_top, const uint8_t *const ref_left, uint8
         const __m256i hor = _mm256_add_epi16(_mm256_mullo_epi16(w_minus_x_plus_1[i], left), hor_const[i]);
         sum[i] = _mm256_srli_epi16(_mm256_add_epi16(ver[i], hor), kLog2 + 1);
       }
-      if constexpr (W == 16) {
+      if (W == 16) {
         const __m128i row = _mm_packus_epi16(_mm256_castsi256_si128(sum[0]), _mm256_extracti128_si256(sum[0], 1));
         _mm_storeu_si128((__m128i *)&dst[y * W], row);
       } else {
-        const __m256i row = _mm256_permute4x64_epi64(_mm256_packus_epi16(sum[0], sum[1]), _MM_SHUFFLE(3, 1, 2, 0));
+        const __m256i row = _mm256_permute4x64_epi64(_mm256_packus_epi16(sum[0], sum[kVecs - 1]), _MM_SHUFFLE(3, 1, 2, 0));
         _mm256_storeu_si256((__m256i *)&dst[y * W], row);
       }
     }
@@ -1470,7 +1470,7 @@ KVZ_FORCE_INLINE __m256i angular_interp(__m256i a, __m256i b, __m256i wf)
 template <int W>
 KVZ_FORCE_INLINE void angular_rows(const kvz_pixel *ref, int sample_disp, kvz_pixel *buf)
 {
-  if constexpr (W == 4) {
+  if (W == 4) {
     int d[4], f[4];
     for (int y = 0; y < 4; ++y) {
       const int pos = (y + 1) * sample_disp;
@@ -1484,7 +1484,7 @@ KVZ_FORCE_INLINE void angular_rows(const kvz_pixel *ref, int sample_disp, kvz_pi
     const __m256i wf = _mm256_setr_epi64x(rep4x16(f[0] << 10), rep4x16(f[1] << 10),
                                           rep4x16(f[2] << 10), rep4x16(f[3] << 10));
     _mm256_storeu_si256((__m256i *)buf, angular_interp(a, b, wf));
-  } else if constexpr (W == 8) {
+  } else if (W == 8) {
     // Two rows per vector.
     for (int y = 0; y < 8; y += 2) {
       const int pos0 = (y + 1) * sample_disp;
@@ -1521,9 +1521,9 @@ KVZ_FORCE_INLINE void copy_rows(const kvz_pixel *ref, int step, kvz_pixel *buf)
 {
   for (int y = 0; y < W; ++y) {
     const kvz_pixel *r = ref + (y + 1) * step;
-    if constexpr (W == 4) {
+    if (W == 4) {
       _mm_storel_epi64((__m128i *)&buf[y * 4], load64(r));
-    } else if constexpr (W == 8) {
+    } else if (W == 8) {
       _mm_storeu_si128((__m128i *)&buf[y * 8], _mm_loadu_si128((const __m128i *)r));
     } else {
       KVZ_UNROLL
@@ -1569,7 +1569,7 @@ KVZ_FORCE_INLINE void transpose8x8_epi16(const kvz_pixel *src, int src_stride, k
 template <int W>
 KVZ_FORCE_INLINE void transpose_block(const kvz_pixel *src, kvz_pixel *dst)
 {
-  if constexpr (W == 4) {
+  if (W == 4) {
     const __m128i a = _mm_loadu_si128((const __m128i *)src);       // rows 0, 1
     const __m128i b = _mm_loadu_si128((const __m128i *)(src + 8)); // rows 2, 3
     const __m128i t0 = _mm_unpacklo_epi16(a, b);
@@ -1608,9 +1608,9 @@ void angular_pred_hbd_w(const int_fast8_t intra_mode,
       copy_rows<W>(ref_main, 0, dst);
     } else {
       for (int y = 0; y < W; ++y) {
-        if constexpr (W == 4) {
+        if (W == 4) {
           _mm_storel_epi64((__m128i *)&dst[y * 4], _mm_set1_epi16((int16_t)ref_main[y]));
-        } else if constexpr (W == 8) {
+        } else if (W == 8) {
           _mm_storeu_si128((__m128i *)&dst[y * 8], _mm_set1_epi16((int16_t)ref_main[y]));
         } else {
           const __m256i v = _mm256_set1_epi16((int16_t)ref_main[y]);
@@ -1687,11 +1687,11 @@ void planar_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const ref_lef
 {
   constexpr int kLog2 = hbd_log2(W);
   constexpr bool kFits16 = 2 * W * PIXEL_MAX + W <= 0xFFFF;
+  static_assert(W > 8 || kFits16, "planar 4x4 and 8x8 fit 16 bits");
   const int top_right = ref_top[W + 1];
   const int bottom_left = ref_left[W + 1];
 
-  if constexpr (W == 4) {
-    static_assert(kFits16, "planar 4x4 fits 16 bits");
+  if (W == 4) {
     // The whole block in one vector: lane i is x = i & 3, y = i >> 2.
     const __m256i wx = _mm256_setr_epi16(3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0, 3, 2, 1, 0);
     const __m256i x1 = _mm256_setr_epi16(1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4);
@@ -1705,8 +1705,7 @@ void planar_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const ref_lef
     sum = _mm256_add_epi16(sum, _mm256_mullo_epi16(y1, _mm256_set1_epi16((int16_t)bottom_left)));
     sum = _mm256_add_epi16(sum, _mm256_set1_epi16(4));
     _mm256_storeu_si256((__m256i *)dst, _mm256_srli_epi16(sum, 3));
-  } else if constexpr (W == 8) {
-    static_assert(kFits16, "planar 8x8 fits 16 bits");
+  } else if (W == 8) {
     // The vertical term is updated per row as ver += bl - top[x], starting
     // from W * top[x].
     const __m128i top = _mm_loadu_si128((const __m128i *)(ref_top + 1));
@@ -1720,8 +1719,8 @@ void planar_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const ref_lef
       const __m128i hor = _mm_add_epi16(_mm_mullo_epi16(wx, _mm_set1_epi16((int16_t)ref_left[y + 1])), hor_const);
       _mm_storeu_si128((__m128i *)&dst[y * W], _mm_srli_epi16(_mm_add_epi16(ver, hor), kLog2 + 1));
     }
-  } else if constexpr (kFits16) {
-    constexpr int kVecs = W / 16;
+  } else if (kFits16) {
+    constexpr int kVecs = W >= 16 ? W / 16 : 1; // W <= 8 takes the branches above
     __m256i ver[kVecs], ver_step[kVecs], wx[kVecs], hor_const[kVecs];
     KVZ_UNROLL
     for (int i = 0; i < kVecs; ++i) {
@@ -1747,7 +1746,7 @@ void planar_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const ref_lef
     // 8-11 and "hi" columns 4-7 and 12-15 (the unpack order), so packus_epi32
     // puts the results back in column order. The horizontal term is
     // madd((left, tr), (W-1-x, x+1)).
-    constexpr int kGroups = W / 16;
+    constexpr int kGroups = W >= 16 ? W / 16 : 1;
     const __m256i zero = _mm256_setzero_si256();
     __m256i wpair_lo[kGroups], wpair_hi[kGroups], ver_lo[kGroups], ver_hi[kGroups], step_lo[kGroups], step_hi[kGroups];
     KVZ_UNROLL
@@ -1815,10 +1814,10 @@ void filtered_dc_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const re
   const kvz_pixel *const left = ref_left + 1;
 
   int sum;
-  if constexpr (W == 4) {
+  if (W == 4) {
     const __m128i v = _mm_madd_epi16(_mm_add_epi16(load64(top), load64(left)), _mm_set1_epi16(1));
     sum = hsum_epi32_128(v);
-  } else if constexpr (W == 8) {
+  } else if (W == 8) {
     const __m128i v = _mm_add_epi16(_mm_loadu_si128((const __m128i *)top), _mm_loadu_si128((const __m128i *)left));
     sum = hsum_epi32_128(_mm_madd_epi16(v, _mm_set1_epi16(1)));
   } else {
@@ -1841,9 +1840,9 @@ void filtered_dc_hbd_w(const kvz_pixel *const ref_top, const kvz_pixel *const re
 
   // Top row: (top[x] + 3 * dc + 2) >> 2.
   const int bias = 3 * dc_val + 2;
-  if constexpr (W == 4) {
+  if (W == 4) {
     _mm_storel_epi64((__m128i *)out_block, _mm_srli_epi16(_mm_add_epi16(load64(top), _mm_set1_epi16((int16_t)bias)), 2));
-  } else if constexpr (W == 8) {
+  } else if (W == 8) {
     _mm_storeu_si128((__m128i *)out_block,
                      _mm_srli_epi16(_mm_add_epi16(_mm_loadu_si128((const __m128i *)top), _mm_set1_epi16((int16_t)bias)), 2));
   } else {
