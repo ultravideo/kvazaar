@@ -1679,7 +1679,8 @@ inline __m128i load_2rows4_avx2(const uint8_t *buf, int32_t stride)
   uint32_t r0, r1;
   memcpy(&r0, buf, 4);
   memcpy(&r1, buf + stride, 4);
-  return _mm_cvtsi64_si128((long long)((uint64_t)r0 | ((uint64_t)r1 << 32)));
+  // _mm_cvtsi64_si128 is only available on 64-bit targets.
+  return _mm_insert_epi32(_mm_cvtsi32_si128((int32_t)r0), (int32_t)r1, 1);
 }
 #define LOAD_4X4_HALVES(buf, stride) load_2rows4_avx2((buf), (stride)), load_2rows4_avx2((buf) + 2 * (stride), (stride))
 
