@@ -410,7 +410,7 @@ The LP-GOP syntax is "lp-g(num)d(num)t(num)", where
 - g = GOP length.
 - d = Number of GOP layers.
 - t = How many references to skip for temporal scaling, where 4 means only
-  every fourth picture needs to be decoded.
+  every fourth picture needs to be decoded. g must be a multiple of t.
 
 ```
 QP

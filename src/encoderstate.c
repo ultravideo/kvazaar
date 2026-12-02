@@ -905,7 +905,11 @@ static void encoder_state_encode_leaf(encoder_state_t * const state)
           kvz_threadqueue_job_dep_add(job[0], ref_state->tile->wf_jobs[dep_lcu->id]);
 
           //TODO: Preparation for the lock free implementation of the new rc
-          if (ref_state->frame->slicetype == KVZ_SLICE_I && ref_state->frame->num != 0 && state->encoder_control->cfg.owf > 1 && true) {
+          // When the reference is owf frames back, its previous state is
+          // this same state (the frame encoded in it before is done), and
+          // depending on our own job would deadlock.
+          if (ref_state->frame->slicetype == KVZ_SLICE_I && ref_state->frame->num != 0 && state->encoder_control->cfg.owf > 1 &&
+              ref_state->previous_encoder_state != state) {
             kvz_threadqueue_job_dep_add(job[0], ref_state->previous_encoder_state->tile->wf_jobs[dep_lcu->id]);
           }
 

@@ -1070,6 +1070,11 @@ int kvz_config_parse(kvz_config *cfg, const char *name, const char *value)
         fprintf(stderr, "gop.t must be between 1 and 15.\n");
         return 0;
       }
+      if (gop.g % gop.t != 0) {
+        // The last picture of the GOP refers to the picture gop.t before it.
+        fprintf(stderr, "gop.t must divide gop.g.\n");
+        return 0;
+      }
 
       cfg->gop_lowdelay = true;
       cfg->gop_len = gop.g;
@@ -1587,6 +1592,33 @@ void kvz_config_process_lp_gop(kvz_config *cfg)
     }
 
     gop_pic->qp_factor = 0.4624;  // from HM
+  }
+
+  // The reference picture set of a picture only keeps the pictures it lists,
+  // so a reference picture has to be listed by every picture coded between
+  // it and the picture that refers to it. With gop.t > 1 the first
+  // reference can skip over pictures that do not refer to it, so add it to
+  // their lists. The lists are kept in ascending order (nearest first).
+  for (int q = 1; q <= (int)gop.g; ++q) {
+    const kvz_gop_config *pic_q = &cfg->gop[q - 1];
+    for (int i = 0; i < pic_q->ref_neg_count; ++i) {
+      const int target = q - pic_q->ref_neg[i];
+      cfg->gop[((target - 1) % (int)gop.g + gop.g) % gop.g].is_ref = 1;
+
+      for (int p = target + 1; p < q; ++p) {
+        kvz_gop_config *pic_p = &cfg->gop[((p - 1) % (int)gop.g + gop.g) % gop.g];
+        const int delta = p - target;
+        int pos = 0;
+        while (pos < pic_p->ref_neg_count && pic_p->ref_neg[pos] < delta) ++pos;
+        if (pos < pic_p->ref_neg_count && pic_p->ref_neg[pos] == delta) continue;
+        if (pic_p->ref_neg_count >= MAX_REF_PIC_COUNT) continue;
+        for (int j = pic_p->ref_neg_count; j > pos; --j) {
+          pic_p->ref_neg[j] = pic_p->ref_neg[j - 1];
+        }
+        pic_p->ref_neg[pos] = delta;
+        pic_p->ref_neg_count++;
+      }
+    }
   }
 
   for (int g = 0; g < gop.g; ++g) {
