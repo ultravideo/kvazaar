@@ -794,7 +794,7 @@ void matrix_dct_16x16_avx2(int8_t bitdepth, const int16_t *input, int16_t *outpu
 // Rounds, saturates and stores one 32-wide output row from its accumulators
 // (columns 0-7, 8-15, 16-23, 24-31).
 template <int SH>
-KVZ_FORCE_INLINE void store_row_32(__m256i a0, __m256i a1, __m256i a2, __m256i a3, __m256i *dst)
+KVZ_FORCE_INLINE void store_row_32(const __m256i &a0, const __m256i &a1, const __m256i &a2, const __m256i &a3, __m256i *dst)
 {
   const __m256i h01 = _mm256_packs_epi32(truncate_avx2<SH>(a0), truncate_avx2<SH>(a1));
   const __m256i h23 = _mm256_packs_epi32(truncate_avx2<SH>(a2), truncate_avx2<SH>(a3));

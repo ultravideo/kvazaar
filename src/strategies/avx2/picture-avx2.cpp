@@ -1148,8 +1148,8 @@ static void satd_any_size_quad_hbd_avx2(int width, int height,
  * the result before the shift is at most 16 * 4095 + 8 = 65528: the products
  * and sums are exact in unsigned 16-bit arithmetic.
  */
-static INLINE __m256i hbd_bilinear16(__m256i a, __m256i b, __m256i c, __m256i d,
-                                     __m256i w00, __m256i w10, __m256i w01, __m256i w11)
+static INLINE __m256i hbd_bilinear16(const __m256i &a, const __m256i &b, const __m256i &c, const __m256i &d,
+                                     const __m256i &w00, const __m256i &w10, const __m256i &w01, const __m256i &w11)
 {
   __m256i p = _mm256_add_epi16(_mm256_mullo_epi16(a, w00), _mm256_mullo_epi16(b, w10));
   p = _mm256_add_epi16(p, _mm256_mullo_epi16(c, w01));
@@ -1258,8 +1258,8 @@ static void bilinear_ssd_multi_hbd_avx2(const kvz_pixel *org, int org_stride,
  * with 12-bit pixels, so the interpolation uses madd into 32-bit lanes.
  * Returns the 16 interpolated pixels of (a, b, c, d) in the same order.
  */
-static INLINE __m256i hbd_tf_bilinear16(__m256i a, __m256i b, __m256i c, __m256i d,
-                                        __m256i w0, __m256i w1, __m256i rnd, __m128i sh)
+static INLINE __m256i hbd_tf_bilinear16(const __m256i &a, const __m256i &b, const __m256i &c, const __m256i &d,
+                                        const __m256i &w0, const __m256i &w1, const __m256i &rnd, const __m128i &sh)
 {
   __m256i lo = _mm256_add_epi32(_mm256_madd_epi16(_mm256_unpacklo_epi16(a, b), w0),
                                 _mm256_madd_epi16(_mm256_unpacklo_epi16(c, d), w1));
@@ -1597,7 +1597,7 @@ unsigned sad_8bit_64x64_avx2(const uint8_t * buf1, const uint8_t * buf2)
  * horizontal and vertical Hadamard butterflies are hadd/hsub pairs; the sum of
  * the 16 absolute values (at most 65280) is read as an unsigned 16-bit lane.
  */
-inline unsigned satd_4x4_core_avx2(__m128i org_lo, __m128i org_hi, __m128i cur_lo, __m128i cur_hi)
+inline unsigned satd_4x4_core_avx2(const __m128i &org_lo, const __m128i &org_hi, const __m128i &cur_lo, const __m128i &cur_hi)
 {
   const __m128i diff_lo = _mm_sub_epi16(_mm_cvtepu8_epi16(cur_lo), _mm_cvtepu8_epi16(org_lo));
   const __m128i diff_hi = _mm_sub_epi16(_mm_cvtepu8_epi16(cur_hi), _mm_cvtepu8_epi16(org_hi));
@@ -1630,8 +1630,8 @@ inline unsigned satd_4x4_core_avx2(__m128i org_lo, __m128i org_hi, __m128i cur_l
   return (sum + 1) >> 1;
 }
 
-inline void satd_4x4_dual_core_avx2(__m128i orig_lo, __m128i orig_hi, __m128i p0_lo, __m128i p0_hi,
-                                           __m128i p1_lo, __m128i p1_hi, unsigned *satds_out)
+inline void satd_4x4_dual_core_avx2(const __m128i &orig_lo, const __m128i &orig_hi, const __m128i &p0_lo, const __m128i &p0_hi,
+                                           const __m128i &p1_lo, const __m128i &p1_hi, unsigned *satds_out)
 {
   const __m256i original_lo = _mm256_broadcastsi128_si256(_mm_cvtepu8_epi16(orig_lo));
   const __m256i original_hi = _mm256_broadcastsi128_si256(_mm_cvtepu8_epi16(orig_hi));
