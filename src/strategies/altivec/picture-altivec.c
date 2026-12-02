@@ -52,21 +52,33 @@ static unsigned reg_sad_altivec(const kvz_pixel * const data1, const kvz_pixel *
   int y, x;
   
   for (y = 0; y < height; ++y) {
+#ifndef __VSX__
+    // AltiVec loads ignore the low address bits, so unaligned rows are
+    // loaded as two aligned vectors and permuted. vec_lvsl() is deprecated
+    // (and wrong) on little endian, but little endian always has VSX.
     vector unsigned char perm1, perm2;
-    
+
     perm1 = vec_lvsl(0, &data1[y * stride1]);
     perm2 = vec_lvsl(0, &data2[y * stride2]);
-    
+#endif
+
     for (x = 0; x <= width-16; x+=16) {
       vector unsigned char t1, t2, t3, t4, t5;
+
+#ifdef __VSX__
+      // VSX loads do not need to be aligned.
+      t1 = vec_vsx_ld(0, (const unsigned char *)&data1[y * stride1 + x]);
+      t2 = vec_vsx_ld(0, (const unsigned char *)&data2[y * stride2 + x]);
+#else
       vector unsigned char *current, *previous;
-      
+
       current = (vector unsigned char *) &data1[y * stride1 + x];
       previous = (vector unsigned char *) &data2[y * stride2 + x];
-      
-      t1  = vec_perm(current[0], current[1], perm1 );  /* align current vector  */ 
-      t2  = vec_perm(previous[0], previous[1], perm2 );/* align previous vector */ 
-      t3  = vec_max(t1, t2 );      /* find largest of two           */ 
+
+      t1  = vec_perm(current[0], current[1], perm1 );  /* align current vector  */
+      t2  = vec_perm(previous[0], previous[1], perm2 );/* align previous vector */
+#endif
+      t3  = vec_max(t1, t2 );      /* find largest of two           */
       t4  = vec_min(t1, t2 );      /* find smaller of two           */ 
       t5  = vec_sub(t3, t4);       /* find absolute difference      */ 
       vsad = vec_sum4s(t5, vsad);    /* accumulate sum of differences */
