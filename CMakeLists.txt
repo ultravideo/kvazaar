@@ -363,6 +363,8 @@ else()
   # in cases where we are not sure that it is not needed
   if((NOT MSVC AND NOT LINUX AND NOT APPLE AND NOT ANDROID AND NOT EMSCRIPTEN AND NOT BSD) OR ((CYGWIN OR MSYS OR MINGW) AND CMAKE_C_COMPILER_ID MATCHES "GNU"))
     set(CMAKE_C_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_C_FLAGS}")
+    # Some of the AVX2 strategies are C++.
+    set(CMAKE_CXX_FLAGS "-Wa,-muse-unaligned-vector-move ${CMAKE_CXX_FLAGS}")
   endif()
 
   if(NOT ANDROID AND NOT EMSCRIPTEN)

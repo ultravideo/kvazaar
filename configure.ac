@@ -54,9 +54,16 @@ AC_CANONICAL_HOST
 flag_gcc_on_mingw="false"
 case x"${host_os}" in
   x"cygwin"*|x"mingw"*)
-    if test x"${CC}" = x"gcc" ; then
-      flag_gcc_on_mingw="true"
-    fi
+    # Check the compiler itself instead of its name, so that cross compilers
+    # (<triple>-gcc) and versioned compilers (gcc-<version>) are detected too.
+    AC_MSG_CHECKING([whether the C compiler is GCC])
+    AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
+#if !defined(__GNUC__) || defined(__clang__)
+#error not GCC
+#endif
+]])], [flag_gcc_on_mingw="true"])
+    AC_MSG_RESULT([$flag_gcc_on_mingw])
+    ;;
 esac
 
 AX_CHECK_COMPILE_FLAG([-maltivec],[flag_altivec="true"])
