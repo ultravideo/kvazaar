@@ -15,6 +15,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 */
 
 #include "pthread.h"
+#include <atomic>
 #include <condition_variable>
 #include <mutex>
 #include <shared_mutex>
@@ -82,13 +83,32 @@ int pthread_mutex_init(pthread_mutex_t* mutex, const pthread_mutexattr_t*) {
     return 0;
 }
 
+// Returns the mutex, creating it if it was initialized with
+// PTHREAD_MUTEX_INITIALIZER. Concurrent first lockers race to install their
+// mutex with a compare-exchange; the losers delete theirs.
+static std::mutex* get_mutex(pthread_mutex_t* mutex) {
+    static_assert(sizeof(std::atomic<void*>) == sizeof(pthread_mutex_t) &&
+                  ATOMIC_POINTER_LOCK_FREE == 2,
+                  "pthread_mutex_t must be usable as std::atomic<void*>");
+    std::atomic<void*>* ptr = reinterpret_cast<std::atomic<void*>*>(mutex);
+    void* existing = ptr->load(std::memory_order_acquire);
+    if (existing) return static_cast<std::mutex*>(existing);
+
+    std::mutex* created = new std::mutex();
+    if (ptr->compare_exchange_strong(existing, created, std::memory_order_acq_rel)) {
+        return created;
+    }
+    delete created;
+    return static_cast<std::mutex*>(existing);
+}
+
 int pthread_mutex_lock(pthread_mutex_t* mutex) {
-    static_cast<std::mutex*>(*mutex)->lock();
+    get_mutex(mutex)->lock();
     return 0;
 }
 
 int pthread_mutex_unlock(pthread_mutex_t* mutex) {
-    static_cast<std::mutex*>(*mutex)->unlock();
+    get_mutex(mutex)->unlock();
     return 0;
 }
 

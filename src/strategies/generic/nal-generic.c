@@ -80,6 +80,25 @@ static void array_checksum_generic(const kvz_pixel* data,
   checksum_out[3] = (checksum) & 0xff;
 }
 
+// Byte tables of x ^ y for the checksum masks, read as 4 or 8 bytes at a
+// time. Filled once in kvz_strategy_register_nal_generic (under the
+// strategy selector lock) instead of lazily on first use, which was a data
+// race between encoders and frames computing checksums concurrently.
+static uint32_t ckmap4[64*256];
+static uint64_t ckmap8[32*256];
+
+static void init_ckmaps(void)
+{
+  uint8_t * const ckmap4_uint8 = (uint8_t*)ckmap4;
+  uint8_t * const ckmap8_uint8 = (uint8_t*)ckmap8;
+  for (int y = 0; y < 256; ++y) {
+    for (int x = 0; x < 256; ++x) {
+      ckmap4_uint8[y*256+x] = (uint8_t)(x^y);
+      ckmap8_uint8[y*256+x] = (uint8_t)(x^y);
+    }
+  }
+}
+
 static void array_checksum_generic4(const kvz_pixel* data,
                                    const int height, const int width,
                                    const int stride,
@@ -87,31 +106,17 @@ static void array_checksum_generic4(const kvz_pixel* data,
   uint32_t checksum = 0;
   int y, x, xp;
   
-  static uint8_t ckmap_initialized = 0;
-  static uint32_t ckmap[64*256];
-
   //TODO: add 10-bit support
   if(bitdepth != 8) {
     array_checksum_generic(data, height, width, stride,checksum_out, bitdepth);
     return;
   }
-  if (!ckmap_initialized) {
-    uint8_t * const ckmap_uint8 = (uint8_t*)&ckmap;
-    int x, y;
-    for (y = 0; y < 256; ++y) {
-      for (x = 0; x < 256; ++x) {
-        ckmap_uint8[y*256+x] = x^y;
-      }
-    }
-    ckmap_initialized = 1;
-  }
-
   assert(SEI_HASH_MAX_LENGTH >= 4);
 
   for (y = 0; y < height; ++y) {
     for (xp = 0; xp < width/4; ++xp) {
       const int x = xp * 4;
-      const uint32_t mask = ckmap[(xp&63)+64*(y&255)] ^ (((x >> 8) ^ (y >> 8)) * 0x1010101);
+      const uint32_t mask = ckmap4[(xp&63)+64*(y&255)] ^ (((x >> 8) ^ (y >> 8)) * 0x1010101);
       const uint32_t cksumbytes = (*((uint32_t*)(&data[(y * stride) + x]))) ^ mask;
       checksum += ((cksumbytes >> 24) & 0xff) + ((cksumbytes >> 16) & 0xff) + ((cksumbytes >> 8) & 0xff) + (cksumbytes & 0xff);
     }
@@ -135,25 +140,11 @@ static void array_checksum_generic8(const kvz_pixel* data,
   uint32_t checksum = 0;
   int y, x, xp;
   
-  static uint8_t ckmap_initialized = 0;
-  static uint64_t ckmap[32*256];
-  
   //TODO: add 10-bit support
   if(bitdepth != 8) {
     array_checksum_generic(data, height, width, stride,checksum_out, bitdepth);
     return;
   }
-  if (!ckmap_initialized) {
-    uint8_t * const ckmap_uint8 = (uint8_t*)&ckmap;
-    int x, y;
-    for (y = 0; y < 256; ++y) {
-      for (x = 0; x < 256; ++x) {
-        ckmap_uint8[y*256+x] = x^y;
-      }
-    }
-    ckmap_initialized = 1;
-  }
-
   assert(SEI_HASH_MAX_LENGTH >= 4);
 
   for (y = 0; y < height; ++y) {
@@ -166,7 +157,7 @@ static void array_checksum_generic8(const kvz_pixel* data,
     }
     for (xp = 0; xp < width/8; ++xp) {
       const int x = xp * 8;
-      const uint64_t mask = ckmap[(xp&31)+32*(y&255)] ^ ((uint64_t)((x >> 8) ^ (y >> 8)) * 0x101010101010101);
+      const uint64_t mask = ckmap8[(xp&31)+32*(y&255)] ^ ((uint64_t)((x >> 8) ^ (y >> 8)) * 0x101010101010101);
       const uint64_t cksumbytes = (*((uint64_t*)(&data[(y * stride) + x]))) ^ mask;
       checksum += ((cksumbytes >> 56) & 0xff) + ((cksumbytes >> 48) & 0xff) + ((cksumbytes >> 40) & 0xff) + ((cksumbytes >> 32) & 0xff) + ((cksumbytes >> 24) & 0xff) + ((cksumbytes >> 16) & 0xff) + ((cksumbytes >> 8) & 0xff) + (cksumbytes & 0xff);
     }
@@ -185,6 +176,8 @@ static void array_checksum_generic8(const kvz_pixel* data,
 
 int kvz_strategy_register_nal_generic(void* opaque, uint8_t bitdepth) {
   bool success = true;
+
+  init_ckmaps();
 
   success &= kvz_strategyselector_register(opaque, "array_md5", "generic", 0, &array_md5_generic);
   success &= kvz_strategyselector_register(opaque, "array_checksum", "generic", 0, &array_checksum_generic);

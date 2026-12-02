@@ -32,6 +32,10 @@ typedef void* pthread_condattr_t;
 typedef void* pthread_mutexattr_t;
 typedef void* pthread_rwlockattr_t;
 
+// A statically initialized mutex is created on its first lock. It does not
+// need pthread_mutex_destroy().
+#define PTHREAD_MUTEX_INITIALIZER NULL
+
 // Parameter names that have been commented away do nothing,
 // as they are always null when the functions are used in Kvazaar.
 

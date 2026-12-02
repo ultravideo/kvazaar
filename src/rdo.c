@@ -1146,14 +1146,13 @@ void kvz_close_rdcost_outfiles(void)
 {
   int i;
 
-  for (i = 0; i < RD_SAMPLING_MAX_LAST_QP; i++) {
+  // kvz_init_rdcost_outfiles opens files for QPs 0..RD_SAMPLING_MAX_LAST_QP.
+  for (i = 0; i <= RD_SAMPLING_MAX_LAST_QP; i++) {
     FILE *curr = fastrd_learning_outfile[i];
-    pthread_mutex_t *curr_mtx = outfile_mutex + i;
     if (curr != NULL) {
       fclose(curr);
+      fastrd_learning_outfile[i] = NULL;
     }
-    if (curr_mtx != NULL) {
-      pthread_mutex_destroy(curr_mtx);
-    }
+    pthread_mutex_destroy(outfile_mutex + i);
   }
 }

@@ -42,24 +42,86 @@
 #include <unistd.h>
 #endif
 
+#include <pthread.h>
+
 hardware_flags_t kvz_g_hardware_flags;
 hardware_flags_t kvz_g_strategies_in_use;
 hardware_flags_t kvz_g_strategies_available;
 
+/*
+ * The strategy function pointers and the hardware flags are process-global
+ * (one set per bit depth in a multilib build, as this file is compiled once
+ * per bit depth). Encoders may be opened concurrently from several threads,
+ * and while other encoders are already encoding through the pointers, so
+ * the strategies are initialized only once, under a lock, and never
+ * rewritten afterwards (issue #444).
+ *
+ * The lock is statically initialized, so creating it is not a race itself.
+ */
+static pthread_mutex_t strategyselector_lock = PTHREAD_MUTEX_INITIALIZER;
+
+// Protected by strategyselector_lock.
+static bool strategies_initialized = false;
+static int32_t strategies_initialized_cpuid = 0;
+
 static void set_hardware_flags(int32_t cpuid, uint8_t logging);
 static void* strategyselector_choose_for(const strategy_list_t * const strategies, const char * const strategy_type);
+static int strategyselector_init_once(int32_t cpuid, uint8_t bitdepth, uint8_t logging);
 
-//Strategies to include (add new file here)
+/**
+ * \brief Initialize the strategies (the optimized function pointers).
+ *
+ * Thread-safe and idempotent: the first successful call selects the
+ * strategies, later calls only return 1. Opening an encoder therefore never
+ * rewrites the function pointers that other encoders are calling through.
+ * Because every call takes the lock, the pointers written by the first call
+ * are visible to every thread that has returned from this function and to
+ * the threads it creates afterwards, so the hot path keeps calling through
+ * plain global pointers without any synchronization.
+ *
+ * The first initialization wins: if a later call asks for a different cpuid
+ * setting (e.g. --no-cpuid in only one of the encoders), the strategies
+ * selected by the first call are kept. Switching them would race with the
+ * running encoders, and the optimized strategies give the same results as
+ * the generic ones, so this affects only speed, not the output. Likewise,
+ * the KVAZAAR_OVERRIDE_* environment variables are read only on the first
+ * initialization. A failed initialization is retried on the next call.
+ *
+ * \return 1 if successful, 0 otherwise.
+ */
+int kvz_strategyselector_init(int32_t cpuid, uint8_t bitdepth, uint8_t logging) {
+  int success = 1;
+
+  pthread_mutex_lock(&strategyselector_lock);
+  if (!strategies_initialized) {
+    success = strategyselector_init_once(cpuid, bitdepth, logging);
+    if (success) {
+      strategies_initialized = true;
+      strategies_initialized_cpuid = cpuid;
+    }
+  } else if (logging && !strategies_initialized_cpuid != !cpuid) {
+    fprintf(stderr, "Strategies were already initialized %s CPU feature detection "
+            "by another encoder in this process; keeping them.\n",
+            strategies_initialized_cpuid ? "with" : "without");
+  }
+  pthread_mutex_unlock(&strategyselector_lock);
+
+  return success;
+}
 
 //Returns 1 if successful
-int kvz_strategyselector_init(int32_t cpuid, uint8_t bitdepth, uint8_t logging) {
+static int strategyselector_init_once(int32_t cpuid, uint8_t bitdepth, uint8_t logging) {
   const strategy_to_select_t *cur_strategy_to_select = strategies_to_select;
   strategy_list_t strategies;
   
   strategies.allocated = 0;
   strategies.count = 0;
   strategies.strategies = NULL;
-  
+
+  // Reset the counters in case an earlier initialization attempt failed.
+  FILL(kvz_g_strategies_available, 0);
+  FILL(kvz_g_strategies_in_use, 0);
+
   set_hardware_flags(cpuid, logging);
   
   //Add new register function here
