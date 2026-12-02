@@ -415,6 +415,9 @@ threadqueue_queue_t * kvz_threadqueue_init(int thread_count)
   for (int i = 0; i < thread_count; i++) {
     if (pthread_create(&threadqueue->threads[i], &attr, threadqueue_worker, threadqueue) != 0) {
         fprintf(stderr, "pthread_create failed!\n");
+        // Release the lock before kvz_threadqueue_free(), which takes it
+        // again to stop the threads that were already started.
+        PTHREAD_UNLOCK(&threadqueue->lock);
         goto failed;
     }
     threadqueue->thread_count++;
