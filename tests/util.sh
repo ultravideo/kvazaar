@@ -5,8 +5,8 @@
 set -eu${BASH+o pipefail}
 
 # Temporary files for encoder input and output.
-yuvfile="$(mktemp)"
-hevcfile="$(mktemp)"
+yuvfile="$(mktemp "${TMPDIR:-/tmp}/kvazaar.XXXXXXXXXX")"
+hevcfile="$(mktemp "${TMPDIR:-/tmp}/kvazaar.XXXXXXXXXX")"
 
 cleanup() {
     rm -rf "${yuvfile}" "${hevcfile}"

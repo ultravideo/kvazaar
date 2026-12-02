@@ -6,7 +6,7 @@ set -eu
 
 . "${0%/*}/util.sh"
 
-cqmfile="$(mktemp)"
+cqmfile="$(mktemp "${TMPDIR:-/tmp}/kvazaar.XXXXXXXXXX")"
 
 # Writes a list of $2 entries named $1. The entries go from 1 to 40, so some
 # of the quantization scales (16 * 26214 / entry) do not fit in 16 bits.
