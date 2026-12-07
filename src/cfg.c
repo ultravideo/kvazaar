@@ -1610,6 +1610,10 @@ void kvz_config_process_lp_gop(kvz_config *cfg)
     gop_pic->poc_offset = g;
     gop_pic->layer = gop_layer;
     gop_pic->qp_offset = gop_layer;
+    // No QP model in low-delay GOPs: the entry may still hold the one of
+    // the GOP table set before (e.g. the RA16 default).
+    gop_pic->qp_model_offset = 0.0;
+    gop_pic->qp_model_scale = 0.0;
     gop_pic->ref_pos_count = 0;
     gop_pic->ref_neg_count = cfg->ref_frames;
     gop_pic->is_ref = 0;
