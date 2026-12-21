@@ -119,6 +119,12 @@ endif()
 # Set compiler info to print at runtime
 set(KVZ_COMPILER_STRING "${KVZ_COMPILER_VERSION}")
 
+string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" KVZ_SYSTEM_PROCESSOR_LOWER)
+if(KVZ_SYSTEM_PROCESSOR_LOWER MATCHES "^riscv")
+  add_definitions(-DKVZ_TARGET_RISCV=1)
+  message(STATUS "Configuring Kvazaar for a RISC-V target processor: ${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+
 add_definitions(-DCMAKE_BUILD)
 
 # Set correct pkgconfig libdir variable
